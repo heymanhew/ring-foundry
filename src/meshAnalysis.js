@@ -85,6 +85,85 @@ export function analyzeGeometry(geometry, scaleFactor = 1.0) {
 }
 
 /**
+ * Audits a mesh for sand-casting undercuts relative to a pull axis ('z' | 'y' | 'x')
+ * and a parting plane coordinate along that axis (either single-sided Z=0 or symmetric 2-part cope/drag).
+ */
+export function auditMeshUndercuts(geometry, options = {}) {
+  const {
+    pullAxis = 'z',
+    partingCoord = null, // null => mid-plane of bounding box
+    singleSided = false, // true => entire pattern pulls along +axis from flat back at minCoord
+    toleranceDeg = 1.2,
+  } = options;
+
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const axIdx = pullAxis === 'x' ? 0 : pullAxis === 'y' ? 1 : 2;
+  const minC = [box.min.x, box.min.y, box.min.z][axIdx];
+  const maxC = [box.max.x, box.max.y, box.max.z][axIdx];
+  const splitCoord = partingCoord !== null ? partingCoord : singleSided ? minC : 0.5 * (minC + maxC);
+
+  const pos = geometry.getAttribute('position');
+  const idx = geometry.getIndex();
+  const triCount = Math.floor(idx ? idx.count / 3 : pos.count / 3);
+
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  const negThresh = -Math.sin((toleranceDeg * Math.PI) / 180);
+  const posThresh = Math.sin((toleranceDeg * Math.PI) / 180);
+
+  let totalArea = 0;
+  let undercutArea = 0;
+  let verticalArea = 0;
+
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+
+    vA.fromBufferAttribute(pos, i0);
+    vB.fromBufferAttribute(pos, i1);
+    vC.fromBufferAttribute(pos, i2);
+
+    ab.subVectors(vB, vA);
+    ac.subVectors(vC, vA);
+    n.crossVectors(ab, ac);
+    const area = 0.5 * n.length();
+    if (area < 1e-8) continue;
+    n.normalize();
+
+    const cAxis =
+      axIdx === 0
+        ? (vA.x + vB.x + vC.x) / 3
+        : axIdx === 1
+          ? (vA.y + vB.y + vC.y) / 3
+          : (vA.z + vB.z + vC.z) / 3;
+
+    // Ignore faces lying right on the parting plane itself
+    if (Math.abs(cAxis - splitCoord) < 0.08) continue;
+
+    const pullSign = singleSided ? 1 : cAxis >= splitCoord ? 1 : -1;
+    const nAxis = axIdx === 0 ? n.x : axIdx === 1 ? n.y : n.z;
+    const d = nAxis * pullSign;
+
+    totalArea += area;
+    if (d < negThresh) undercutArea += area;
+    else if (d < posThresh) verticalArea += area;
+  }
+
+  return {
+    undercutPct: totalArea > 0 ? (undercutArea / totalArea) * 100 : 0,
+    verticalPct: totalArea > 0 ? (verticalArea / totalArea) * 100 : 0,
+    cleanRelease: totalArea > 0 ? undercutArea / totalArea < 0.005 : true,
+  };
+}
+
+/**
  * Exports a BufferGeometry directly to a standard Binary STL ArrayBuffer (in millimeters).
  * Optionally applies a uniform scale factor and re-grounds min Z to 0.
  */

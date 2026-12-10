@@ -20,7 +20,10 @@
 
         <nav class="mode-tabs" role="tablist" aria-label="Workspace mode">
           <button id="tab-creator" class="mode-tab active" role="tab" aria-selected="true">
-            Ring Pattern Creator
+            Ring Creator
+          </button>
+          <button id="tab-pendant" class="mode-tab" role="tab" aria-selected="false">
+            Pendant Creator
           </button>
           <button id="tab-viewer" class="mode-tab" role="tab" aria-selected="false">
             STL Viewer &amp; Inspector
@@ -235,7 +238,143 @@
             </section>
           </div>
 
-          <!-- MODE 2: STL VIEWER & INSPECTOR -->
+          <!-- MODE 2: PENDANT PATTERN CREATOR -->
+          <div id="panel-pendant" class="panel-stack hidden">
+            <section class="card">
+              <div class="card-head">
+                <h2>Pendant Shape</h2>
+                <span class="val-pill good-pill">0% Undercut ✓</span>
+              </div>
+              <div id="pendant-shape-grid" class="profile-grid"></div>
+              <p id="pendant-shape-desc" class="hint-text mt-6"></p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Relief Profile &amp; Bail</h2>
+              </div>
+              <div id="pendant-profile-grid" class="profile-grid"></div>
+              <p id="pendant-profile-desc" class="hint-text mt-6"></p>
+
+              <div class="sub-card mt-10">
+                <label class="field-label">Top Bail Style</label>
+                <div id="pendant-bail-group" class="seg-group full"></div>
+                <p id="pendant-bail-desc" class="hint-text mt-4"></p>
+
+                <div id="pendant-bail-size-wrap" class="mt-8">
+                  <div class="control-row">
+                    <label for="pendant-bail-hole">Bail Size / Hole Ø</label>
+                    <span id="pendant-bail-hole-val" class="mono">3.6 mm</span>
+                  </div>
+                  <input id="pendant-bail-hole" type="range" min="2.4" max="6.0" step="0.2" value="3.6" />
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Dimensions &amp; Sand Draft</h2>
+                <button type="button" id="pendant-reset-dims-btn" class="btn btn-mini btn-ghost" title="Reset pendant dimensions to defaults">
+                  Reset
+                </button>
+              </div>
+
+              <div class="control-row">
+                <label for="pendant-width">Width</label>
+                <span id="pendant-width-val" class="mono">22.0 mm</span>
+              </div>
+              <input id="pendant-width" type="range" min="10" max="55" step="0.5" value="22" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-height">Height</label>
+                <span id="pendant-height-val" class="mono">28.0 mm</span>
+              </div>
+              <input id="pendant-height" type="range" min="12" max="75" step="0.5" value="28" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-thick">Thickness</label>
+                <span id="pendant-thick-val" class="mono">3.2 mm</span>
+              </div>
+              <input id="pendant-thick" type="range" min="1.6" max="8.0" step="0.1" value="3.2" />
+              <p id="pendant-thin-warn" class="warn-text hidden">
+                Below 2.0 mm — wide flat pendants fill more reliably at ≥ 2.4 mm thickness.
+              </p>
+
+              <div class="control-row mt-8">
+                <label for="pendant-bevel">Edge Bevel</label>
+                <span id="pendant-bevel-val" class="mono">0.65 mm</span>
+              </div>
+              <input id="pendant-bevel" type="range" min="0.15" max="2.0" step="0.05" value="0.65" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-draft">Sand Draft Taper</label>
+                <span id="pendant-draft-val" class="mono">4.0°</span>
+              </div>
+              <input id="pendant-draft" type="range" min="2" max="12" step="0.5" value="4" />
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Shrinkage &amp; Pouring Sprue</h2>
+              </div>
+
+              <label class="field-label" for="pendant-alloy-preset">Metal Alloy Preset</label>
+              <select id="pendant-alloy-preset" class="select-input"></select>
+
+              <div class="control-row mt-8">
+                <label for="pendant-shrink-slider">Shrinkage Allowance</label>
+                <span id="pendant-shrink-val" class="mono">1.8%</span>
+              </div>
+              <input id="pendant-shrink-slider" type="range" min="0" max="4" step="0.1" value="1.8" />
+
+              <label class="check-row mt-10">
+                <input id="pendant-include-sprue" type="checkbox" />
+                <span>Add Integrated Pouring Sprue</span>
+              </label>
+
+              <div id="pendant-sprue-options" class="sub-card hidden">
+                <label class="field-label" for="pendant-sprue-style">Sprue Style</label>
+                <select id="pendant-sprue-style" class="select-input">
+                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
+                  <option value="cone">Tapered Cone (Classic)</option>
+                  <option value="fan">Flat Fan / Fishtail Gate</option>
+                  <option value="ybranch">Y-Branch (Dual Feed)</option>
+                </select>
+
+                <div class="control-row mt-8">
+                  <label for="pendant-sprue-diam">Sprue Neck Ø</label>
+                  <span id="pendant-sprue-diam-val" class="mono">3.5 mm</span>
+                </div>
+                <input id="pendant-sprue-diam" type="range" min="2.0" max="6.0" step="0.25" value="3.5" />
+
+                <div class="control-row mt-8">
+                  <label for="pendant-sprue-len">Sprue Length</label>
+                  <span id="pendant-sprue-len-val" class="mono">14 mm</span>
+                </div>
+                <input id="pendant-sprue-len" type="range" min="8" max="28" step="1" value="14" />
+
+                <label class="check-row mt-8">
+                  <input id="pendant-sprue-upright" type="checkbox" />
+                  <span>Stand Upright on Sprue Base (Z = 0)</span>
+                </label>
+
+                <label class="check-row mt-8">
+                  <input id="pendant-include-vents" type="checkbox" />
+                  <span>Add Air Vent Channels (×2)</span>
+                </label>
+              </div>
+
+              <div class="action-stack mt-12">
+                <button id="pendant-export-btn" class="btn btn-primary full-w">Export Pendant STL</button>
+                <button id="pendant-to-viewer-btn" class="btn btn-secondary full-w">
+                  Open in STL Inspector (Measure / Slice)
+                </button>
+                <div id="pendant-filename-preview" class="filename-preview"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- MODE 3: STL VIEWER & INSPECTOR -->
           <div id="panel-viewer" class="panel-stack hidden">
             <section class="card">
               <div class="card-head">
@@ -535,6 +674,7 @@
             <div class="toolbar-group">
               <button type="button" id="toggle-wireframe" class="tb-btn">Wire</button>
               <button type="button" id="toggle-parting" class="tb-btn">Parting Plane</button>
+              <button type="button" id="toggle-flask" class="tb-btn active" title="Show 4.25&quot; × 2.75&quot; sand-casting flask bounds">Flask</button>
               <button type="button" id="toggle-grid" class="tb-btn active">Grid</button>
             </div>
 
@@ -601,6 +741,29 @@
               </thead>
               <tbody id="weight-tbody"></tbody>
             </table>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Sand-Casting Flask</h2>
+              <span id="flask-fit-badge" class="val-pill good-pill">Fits ✓</span>
+            </div>
+            <div class="flask-inputs">
+              <div>
+                <label for="flask-len-in">Inside L (in)</label>
+                <input id="flask-len-in" type="number" min="1.5" max="12" step="0.05" value="4.25" class="num-input full-w" />
+              </div>
+              <div>
+                <label for="flask-wid-in">Inside W (in)</label>
+                <input id="flask-wid-in" type="number" min="1.5" max="12" step="0.05" value="2.75" class="num-input full-w" />
+              </div>
+            </div>
+            <div class="control-row mt-8">
+              <span id="flask-mm-readout" class="hint-text" style="margin:0;">108.0 × 69.9 mm (12 mm safe wall)</span>
+              <button type="button" id="flask-rotate-btn" class="btn btn-mini btn-ghost" title="Swap horizontal / vertical flask orientation">
+                Rotate 90°
+              </button>
+            </div>
           </section>
 
           <section class="card">

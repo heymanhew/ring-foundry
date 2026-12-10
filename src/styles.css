@@ -284,6 +284,37 @@ input[type='range'] {
   border: 1px solid rgba(229, 169, 76, 0.3);
 }
 
+.val-pill.good-pill {
+  background: rgba(52, 199, 123, 0.14);
+  color: var(--good);
+  border: 1px solid rgba(52, 199, 123, 0.35);
+}
+
+.val-pill.warn-pill {
+  background: rgba(240, 173, 56, 0.15);
+  color: var(--warn);
+  border: 1px solid rgba(240, 173, 56, 0.35);
+}
+
+.val-pill.bad-pill {
+  background: rgba(227, 82, 82, 0.16);
+  color: var(--bad);
+  border: 1px solid rgba(227, 82, 82, 0.38);
+}
+
+.flask-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.flask-inputs label {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
 .mono {
   font-family: var(--mono);
   font-size: 12px;

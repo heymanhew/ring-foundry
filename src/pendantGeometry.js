@@ -1,0 +1,649 @@
+import * as THREE from 'three';
+import { mergeGeometries, buildAttachedSprueGeometry, getSprueBaseQuaternion } from './ringGeometry.js';
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+export const PENDANT_SHAPES = [
+  { id: 'coin', name: 'Coin / Medallion', description: 'Classic circular medallion — timeless for sand textures or stamping.' },
+  { id: 'oval', name: 'Oval Medallion', description: 'Elegant vertical oval silhouette with smooth uniform draft.' },
+  { id: 'teardrop', name: 'Teardrop / Pear', description: 'Organic tapered teardrop with a sand-friendly rounded tip.' },
+  { id: 'dogtag', name: 'Dog Tag / Bar', description: 'Clean rounded rectangle / vertical bar pendant.' },
+  { id: 'shield', name: 'Shield / Crest', description: 'Bold heraldic crest silhouette — great for statement castings.' },
+  { id: 'hexagon', name: 'Hexagon', description: '6-sided geometric medallion with softened corners.' },
+  { id: 'octagon', name: 'Octagon', description: '8-sided chamfered geometric medallion.' },
+  { id: 'diamond', name: 'Diamond / Kite', description: 'Sharp faceted kite/diamond silhouette with eased points.' },
+  { id: 'heart', name: 'Heart', description: 'Softly sculpted heart with castable top cleft and full draft.' },
+];
+
+export const PENDANT_PROFILES = [
+  {
+    id: 'flat_bevel',
+    name: 'Flat-Back Beveled',
+    description: 'Flat back on Z = 0, drafted sides & beveled top — 1-sided mold, prints support-free.',
+  },
+  {
+    id: 'flat_dome',
+    name: 'Flat-Back Domed',
+    description: 'Flat back on Z = 0 with smooth cabochon dome — releases effortlessly from sand.',
+  },
+  {
+    id: 'coin_rim',
+    name: 'Raised Coin Rim',
+    description: 'Flat back with drafted outer border rim and gently recessed center field (0% undercuts).',
+  },
+  {
+    id: 'double_sided',
+    name: 'Double-Sided Pillow',
+    description: 'Symmetrical across mid-plane for 2-part cope & drag molds with full draft both ways.',
+  },
+];
+
+export const PENDANT_BAILS = [
+  {
+    id: 'solid_tab',
+    name: 'Solid Tab (Drill Later)',
+    description: 'Tapered top bail tab with no fragile sand hole — drill cleanly after casting.',
+  },
+  {
+    id: 'drilled_tab',
+    name: 'Tab w/ Drafted Hole',
+    description: 'Integrated bail eyelet with a generous drafted through-hole.',
+  },
+  {
+    id: 'none',
+    name: 'No Bail (Plain)',
+    description: 'Clean silhouette — drill into top edge or solder a jump ring after casting.',
+  },
+];
+
+/**
+ * Evaluates a regular n-gon radius at angle theta (with softened corners for crisp sand packing).
+ */
+function regularPolygonRadius(theta, sides, phaseOffset = 0, cornerSoft = 0.04) {
+  const sector = (2 * Math.PI) / sides;
+  const a = (((theta - phaseOffset) % sector) + sector) % sector - sector * 0.5;
+  const raw = Math.cos(sector * 0.5) / Math.max(0.1, Math.cos(a));
+  // Smooth out sharp vertex tip slightly so sand doesn't crumble at corners
+  return 1 / Math.pow(Math.pow(1 / raw, 1 / (1 - cornerSoft * 8)) + cornerSoft * 0.15, 1 - cornerSoft * 8);
+}
+
+/**
+ * Evaluates a clean CCW closed 2D contour (array of [x, y]) centered around (0, 0)
+ * fitting inside [-halfW, +halfW] x [-halfH, +halfH].
+ * Guarantees star-shapedness around (0, 0) so shrinking inward never self-intersects!
+ */
+function samplePendantContour(shape, widthMm, heightMm, samples = 96) {
+  const halfW = widthMm * 0.5;
+  const halfH = heightMm * 0.5;
+  const pts = [];
+
+  if (shape === 'coin') {
+    const r = Math.min(halfW, halfH);
+    for (let i = 0; i < samples; i++) {
+      const th = (i / samples) * Math.PI * 2;
+      pts.push([r * Math.cos(th), r * Math.sin(th)]);
+    }
+    return pts;
+  }
+
+  if (shape === 'oval') {
+    for (let i = 0; i < samples; i++) {
+      const th = (i / samples) * Math.PI * 2;
+      pts.push([halfW * Math.cos(th), halfH * Math.sin(th)]);
+    }
+    return pts;
+  }
+
+  if (shape === 'dogtag') {
+    // Superellipse-blended rounded rectangle (exact star-shaped contour with crisp rounded corners)
+    const rCorner = Math.min(halfW, halfH) * 0.34;
+    const innerW = Math.max(0.5, halfW - rCorner);
+    const innerH = Math.max(0.5, halfH - rCorner);
+    // Trace perimeter evenly around 4 rounded corners
+    const cornerSegs = Math.max(6, Math.floor(samples / 8));
+    const straightSegs = Math.max(4, Math.floor(samples / 8));
+    const corners = [
+      { cx: innerW, cy: innerH, a0: 0, a1: Math.PI * 0.5 },
+      { cx: -innerW, cy: innerH, a0: Math.PI * 0.5, a1: Math.PI },
+      { cx: -innerW, cy: -innerH, a0: Math.PI, a1: Math.PI * 1.5 },
+      { cx: innerW, cy: -innerH, a0: Math.PI * 1.5, a1: Math.PI * 2 },
+    ];
+    for (let c = 0; c < 4; c++) {
+      const cur = corners[c];
+      const next = corners[(c + 1) % 4];
+      for (let k = 0; k < cornerSegs; k++) {
+        const a = cur.a0 + (k / cornerSegs) * (cur.a1 - cur.a0);
+        pts.push([cur.cx + rCorner * Math.cos(a), cur.cy + rCorner * Math.sin(a)]);
+      }
+      const pEndX = cur.cx + rCorner * Math.cos(cur.a1);
+      const pEndY = cur.cy + rCorner * Math.sin(cur.a1);
+      const pNextX = next.cx + rCorner * Math.cos(next.a0);
+      const pNextY = next.cy + rCorner * Math.sin(next.a0);
+      for (let k = 0; k < straightSegs; k++) {
+        const t = k / straightSegs;
+        pts.push([pEndX + (pNextX - pEndX) * t, pEndY + (pNextY - pEndY) * t]);
+      }
+    }
+    return pts;
+  }
+
+  if (shape === 'teardrop') {
+    // Classic pear/teardrop: full rounded bottom, soft castable tip at top (+Y)
+    for (let i = 0; i < samples; i++) {
+      // th = 0 at +X, +PI/2 at +Y (top tip), -PI/2 at -Y (rounded bottom)
+      const th = (i / samples) * Math.PI * 2;
+      const sinT = Math.sin(th); // -1 at bottom, +1 at top
+      const cosT = Math.cos(th);
+      // Width narrows gracefully as y approaches +halfH, keeping a rounded tip
+      const topFrac = 0.5 * (1 + sinT); // 0 bottom -> 1 top
+      const widthEnvelope = Math.pow(1 - 0.72 * Math.pow(topFrac, 1.35), 0.75);
+      // Subtle round-bottom fullness
+      const x = halfW * cosT * (0.28 + 0.88 * widthEnvelope);
+      const y = halfH * sinT;
+      pts.push([x, y]);
+    }
+    // Normalize exact X extent to halfW
+    let maxX = 0;
+    for (const p of pts) maxX = Math.max(maxX, Math.abs(p[0]));
+    if (maxX > 1e-4) {
+      const sx = halfW / maxX;
+      for (const p of pts) p[0] *= sx;
+    }
+    return pts;
+  }
+
+  if (shape === 'shield') {
+    // Classic heraldic crest: slightly arched flat top, gently tapering sides, pointed curved base
+    for (let i = 0; i < samples; i++) {
+      const th = (i / samples) * Math.PI * 2;
+      const cosT = Math.cos(th);
+      const sinT = Math.sin(th);
+
+      // Ray-intersect with clean superellipse-like shield boundary
+      let x, y;
+      if (sinT >= 0.42) {
+        // Upper crest edge (gently arched flat top)
+        const u = clamp(cosT / Math.max(0.2, Math.sqrt(1 - 0.42 * 0.42)), -1, 1);
+        const sideFactor = Math.min(1, Math.abs(cosT) / Math.max(0.01, sinT * 1.12));
+        if (sideFactor < 0.92) {
+          x = halfW * (cosT / Math.max(0.42, sinT)) * 0.92;
+          x = clamp(x, -halfW, halfW);
+          y = halfH * (0.94 + 0.06 * Math.cos((x / halfW) * Math.PI * 0.5));
+        } else {
+          x = Math.sign(cosT) * halfW;
+          y = halfH * 0.94;
+        }
+      } else {
+        // Tapered sides & curved heraldic base
+        const tDown = clamp((0.42 - sinT) / 1.42, 0, 1);
+        const taper = Math.pow(1 - Math.pow(tDown, 1.85), 0.72);
+        x = Math.sign(cosT) * halfW * Math.max(0.0, taper) * Math.min(1, Math.abs(cosT) * 1.35 + 0.15 * (1 - tDown));
+        y = halfH * (0.94 - 1.94 * Math.pow(tDown, 0.95));
+      }
+      pts.push([x, y]);
+    }
+    // Smooth pass to soften sharp crest corners for clean sand release
+    const smoothed = [];
+    for (let i = 0; i < samples; i++) {
+      const prev = pts[(i - 1 + samples) % samples];
+      const cur = pts[i];
+      const next = pts[(i + 1) % samples];
+      smoothed.push([
+        0.22 * prev[0] + 0.56 * cur[0] + 0.22 * next[0],
+        0.22 * prev[1] + 0.56 * cur[1] + 0.22 * next[1],
+      ]);
+    }
+    // Re-center and normalize cleanly to [-halfW, halfW] x [-halfH, halfH]
+    return normalizeContour(smoothed, halfW, halfH);
+  }
+
+  if (shape === 'hexagon') {
+    for (let i = 0; i < samples; i++) {
+      const th = (i / samples) * Math.PI * 2;
+      const r = regularPolygonRadius(th, 6, Math.PI / 6, 0.04);
+      pts.push([halfW * r * Math.cos(th), halfH * r * Math.sin(th)]);
+    }
+    return normalizeContour(pts, halfW, halfH);
+  }
+
+  if (shape === 'octagon') {
+    for (let i = 0; i < samples; i++) {
+      const th = (i / samples) * Math.PI * 2;
+      const r = regularPolygonRadius(th, 8, Math.PI / 8, 0.035);
+      pts.push([halfW * r * Math.cos(th), halfH * r * Math.sin(th)]);
+    }
+    return normalizeContour(pts, halfW, halfH);
+  }
+
+  if (shape === 'diamond') {
+    // Faceted kite/diamond (slightly wider at y = +0.15*halfH for classic jewelry proportions)
+    const verts = [
+      [0, halfH],
+      [-halfW, halfH * 0.14],
+      [0, -halfH],
+      [halfW, halfH * 0.14],
+    ];
+    const perEdge = Math.max(8, Math.floor(samples / 4));
+    const raw = [];
+    for (let e = 0; e < 4; e++) {
+      const a = verts[e];
+      const b = verts[(e + 1) % 4];
+      for (let k = 0; k < perEdge; k++) {
+        const t = k / perEdge;
+        raw.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    // 2 gentle corner-easing passes so diamond tips fill cleanly in sand
+    let cur = raw;
+    for (let pass = 0; pass < 3; pass++) {
+      const nxt = [];
+      const n = cur.length;
+      for (let i = 0; i < n; i++) {
+        const p0 = cur[(i - 1 + n) % n];
+        const p1 = cur[i];
+        const p2 = cur[(i + 1) % n];
+        nxt.push([0.25 * p0[0] + 0.5 * p1[0] + 0.25 * p2[0], 0.25 * p0[1] + 0.5 * p1[1] + 0.25 * p2[1]]);
+      }
+      cur = nxt;
+    }
+    return normalizeContour(cur, halfW, halfH);
+  }
+
+  if (shape === 'heart') {
+    // Classic smooth heart (CCW around origin, softened top cleft for sand castability)
+    for (let i = 0; i < samples; i++) {
+      // Parametric heart runs clockwise as t goes 0..2pi, so reverse t for CCW!
+      const t = (1 - i / samples) * Math.PI * 2;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      // Slightly soften the sharp top dip (-cos(4t) reduced from -1 to -0.45) so sand doesn't chip
+      const y = 13 * Math.cos(t) - 4.6 * Math.cos(2 * t) - 1.6 * Math.cos(3 * t) - 0.45 * Math.cos(4 * t);
+      pts.push([x, y]);
+    }
+    return normalizeContour(pts, halfW, halfH);
+  }
+
+  // Fallback circle
+  for (let i = 0; i < samples; i++) {
+    const th = (i / samples) * Math.PI * 2;
+    pts.push([halfW * Math.cos(th), halfH * Math.sin(th)]);
+  }
+  return pts;
+}
+
+function normalizeContour(pts, halfW, halfH) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p[0] < minX) minX = p[0];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+  }
+  const cx = 0.5 * (minX + maxX);
+  const cy = 0.5 * (minY + maxY);
+  const sx = (2 * halfW) / Math.max(1e-4, maxX - minX);
+  const sy = (2 * halfH) / Math.max(1e-4, maxY - minY);
+  const out = pts.map(([x, y]) => [(x - cx) * sx, (y - cy) * sy]);
+
+  // Verify CCW winding via signed area; reverse if CW
+  let area2 = 0;
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i];
+    const b = out[(i + 1) % out.length];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  if (area2 < 0) out.reverse();
+  return out;
+}
+
+/**
+ * Lofts a closed 2D CCW contour across radial-height layers `[{ scale, z }, ...]`
+ * into a 100% watertight, strictly outward-normal BufferGeometry.
+ * Because `scale` shrinks monotonically away from the parting plane, 0.00% undercuts is guaranteed.
+ */
+function loftLayeredContour(contour, layers, bottomCapZ, topCapZ) {
+  const N = contour.length;
+  const M = layers.length;
+  const positions = [];
+  const indices = [];
+
+  // Ring vertices
+  for (let k = 0; k < M; k++) {
+    const { scale, z } = layers[k];
+    for (let i = 0; i < N; i++) {
+      positions.push(contour[i][0] * scale, contour[i][1] * scale, z);
+    }
+  }
+
+  // Side quads between layer k and k + 1 (outward normals for CCW contour moving +z / inward)
+  for (let k = 0; k < M - 1; k++) {
+    const r0 = k * N;
+    const r1 = (k + 1) * N;
+    for (let i = 0; i < N; i++) {
+      const iNext = (i + 1) % N;
+      const a = r0 + i;
+      const b = r0 + iNext;
+      const c = r1 + iNext;
+      const d = r1 + i;
+      indices.push(a, b, c);
+      indices.push(a, c, d);
+    }
+  }
+
+  // Bottom center cap (normal = -Z)
+  const botCenter = positions.length / 3;
+  positions.push(0, 0, bottomCapZ);
+  for (let i = 0; i < N; i++) {
+    const iNext = (i + 1) % N;
+    indices.push(botCenter, iNext, i);
+  }
+
+  // Top center cap (normal = +Z)
+  const topCenter = positions.length / 3;
+  positions.push(0, 0, topCapZ);
+  const topRing = (M - 1) * N;
+  for (let i = 0; i < N; i++) {
+    const iNext = (i + 1) % N;
+    indices.push(topCenter, topRing + i, topRing + iNext);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds the main pendant body with strictly positive draft and 0.00% undercuts.
+ */
+function buildPendantBody(params) {
+  const {
+    shape = 'coin',
+    profile = 'flat_bevel',
+    widthMm = 22.0,
+    heightMm = 28.0,
+    thicknessMm = 3.2,
+    edgeBevelMm = 0.65,
+    draftAngleDeg = 4.0,
+  } = params;
+
+  const contour = samplePendantContour(shape, widthMm, heightMm, 96);
+  const avgR = 0.25 * (widthMm + heightMm);
+  const draftTan = Math.tan((clamp(draftAngleDeg, 1.0, 14.0) * Math.PI) / 180);
+  const safeBevel = clamp(edgeBevelMm, 0.12, Math.min(thicknessMm * 0.45, avgR * 0.35));
+
+  const layers = [];
+  let botCapZ = 0;
+  let topCapZ = thicknessMm;
+
+  if (profile === 'flat_dome') {
+    // Flat back on Z = 0, smooth cabochon dome rising to Z = thicknessMm
+    const steps = 16;
+    const baseDraft = Math.min(0.18, (thicknessMm * draftTan) / Math.max(2, avgR));
+    for (let k = 0; k <= steps; k++) {
+      const u = k / steps;
+      const ang = u * Math.PI * 0.5;
+      // Gently pull inward even on first step so base edge has clean positive draft (no 0° cliff)
+      const domeScale = Math.cos(ang);
+      const scale = Math.max(0.03, domeScale * (1 - baseDraft * Math.sin(ang) * 0.45));
+      const z = thicknessMm * Math.sin(ang);
+      if (k < steps) layers.push({ scale, z });
+    }
+    botCapZ = 0;
+    topCapZ = thicknessMm;
+  } else if (profile === 'double_sided') {
+    // Symmetrical pillow/beveled medallion across mid-plane Z = thicknessMm / 2
+    const halfH = thicknessMm * 0.5;
+    const halfDraftFrac = Math.min(0.22, (halfH * draftTan) / Math.max(2, avgR));
+    const bevelFrac = Math.min(0.22, safeBevel / Math.max(2, avgR));
+    const zFlat = Math.max(0.15, halfH - safeBevel * 0.7);
+    const steps = 6;
+
+    // Bottom half: rising from z = 0 up to z = halfH (scale expands monotonically to 1.0 at mid-plane!)
+    for (let k = steps; k >= 1; k--) {
+      const u = k / steps;
+      const bevelU = smoothstep(0.5, 1.0, u);
+      const sc = 1.0 - halfDraftFrac * u - bevelFrac * (1 - Math.sqrt(Math.max(0, 1 - bevelU * bevelU)));
+      const z = halfH - (zFlat * Math.min(1, u * 1.25) + (halfH - zFlat) * bevelU);
+      layers.push({ scale: Math.max(0.15, sc), z: Math.max(0, z) });
+    }
+    // Mid parting plane (widest scale = 1.0)
+    layers.push({ scale: 1.0, z: halfH });
+    // Top half: rising from z = halfH up to z = thicknessMm (scale shrinks monotonically!)
+    for (let k = 1; k <= steps; k++) {
+      const u = k / steps;
+      const bevelU = smoothstep(0.5, 1.0, u);
+      const sc = 1.0 - halfDraftFrac * u - bevelFrac * (1 - Math.sqrt(Math.max(0, 1 - bevelU * bevelU)));
+      const z = halfH + (zFlat * Math.min(1, u * 1.25) + (halfH - zFlat) * bevelU);
+      layers.push({ scale: Math.max(0.15, sc), z: Math.min(thicknessMm, z) });
+    }
+    botCapZ = 0;
+    topCapZ = thicknessMm;
+  } else if (profile === 'coin_rim') {
+    // Flat back on Z = 0, drafted outer border rim, gently recessed center field with positive inner draft!
+    const draftFrac = Math.min(0.22, (thicknessMm * draftTan) / Math.max(2, avgR));
+    const rimOuter = Math.max(0.75, 1.0 - draftFrac - 0.04);
+    const rimWidthFrac = clamp(1.8 / Math.max(4, avgR), 0.1, 0.22);
+    const rimInner = Math.max(0.45, rimOuter - rimWidthFrac);
+    const recessDepth = Math.min(thicknessMm * 0.36, 1.15);
+    const fieldZ = Math.max(1.1, thicknessMm - recessDepth);
+    // Inner recess wall slopes INWARD as Z drops from thicknessMm -> fieldZ => dot(n, +Z) > +0.5 (0% undercuts!)
+    const innerDraftDrop = Math.max(0.06, (recessDepth * 0.75) / Math.max(3, avgR));
+    const fieldOuter = Math.max(0.25, rimInner - innerDraftDrop);
+
+    // Outer drafted wall
+    layers.push({ scale: 1.0, z: 0 });
+    layers.push({ scale: 1.0 - draftFrac * 0.55, z: thicknessMm * 0.55 });
+    layers.push({ scale: 1.0 - draftFrac * 0.9, z: thicknessMm - safeBevel * 0.45 });
+    // Rounded rim crest
+    layers.push({ scale: rimOuter, z: thicknessMm });
+    layers.push({ scale: rimInner, z: thicknessMm });
+    // Drafted inner wall sloping down & inward into the coin field
+    layers.push({ scale: 0.5 * (rimInner + fieldOuter), z: 0.5 * (thicknessMm + fieldZ) });
+    layers.push({ scale: fieldOuter, z: fieldZ });
+
+    botCapZ = 0;
+    topCapZ = fieldZ;
+  } else {
+    // Default: 'flat_bevel' — Flat back on Z = 0, clean drafted sides & rounded bevel top
+    const wallH = Math.max(0.3, thicknessMm - safeBevel);
+    const draftFrac = Math.min(0.24, (wallH * draftTan) / Math.max(2, avgR));
+    const bevelFrac = Math.min(0.24, safeBevel / Math.max(2, avgR));
+
+    layers.push({ scale: 1.0, z: 0 });
+    layers.push({ scale: 1.0 - draftFrac * 0.5, z: wallH * 0.5 });
+    layers.push({ scale: 1.0 - draftFrac, z: wallH });
+
+    const bevelSteps = 5;
+    for (let k = 1; k <= bevelSteps; k++) {
+      const u = k / bevelSteps;
+      const a = u * Math.PI * 0.5;
+      const sc = 1.0 - draftFrac - bevelFrac * (1 - Math.cos(a));
+      const z = wallH + safeBevel * Math.sin(a);
+      layers.push({ scale: Math.max(0.15, sc), z });
+    }
+    botCapZ = 0;
+    topCapZ = thicknessMm;
+  }
+
+  return loftLayeredContour(contour, layers, botCapZ, topCapZ);
+}
+
+/**
+ * Builds a sand-castable top bail tab at 12 o'clock (+Y):
+ *  - 'solid_tab'  : drafted solid tab (zero fragile sand hole; drill after cast)
+ *  - 'drilled_tab': watertight drafted eyelet ring with generous through-hole (0% undercuts)
+ */
+function buildBailGeometry(params, bodyGeo) {
+  const {
+    bailStyle = 'solid_tab',
+    bailHoleDiamMm = 3.6,
+    thicknessMm = 3.2,
+    draftAngleDeg = 4.0,
+    profile = 'flat_bevel',
+  } = params;
+
+  if (bailStyle === 'none') return null;
+
+  bodyGeo.computeBoundingBox();
+  const topY = bodyGeo.boundingBox.max.y;
+  const bailThickness = Math.min(thicknessMm, Math.max(2.0, thicknessMm * 0.85));
+  const isDouble = profile === 'double_sided';
+  const zOffset = isDouble ? 0.5 * (thicknessMm - bailThickness) : 0;
+
+  if (bailStyle === 'solid_tab') {
+    const tabW = Math.max(5.5, bailHoleDiamMm + 3.2);
+    const tabH = Math.max(6.2, bailHoleDiamMm + 3.8);
+    const tabGeo = buildPendantBody({
+      shape: 'oval',
+      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      widthMm: tabW,
+      heightMm: tabH,
+      thicknessMm: bailThickness,
+      edgeBevelMm: Math.min(0.45, bailThickness * 0.2),
+      draftAngleDeg: Math.max(3.5, draftAngleDeg),
+    });
+    // Overlap cleanly into the top of the pendant body
+    tabGeo.translate(0, topY + tabH * 0.34, zOffset);
+    return tabGeo;
+  }
+
+  // 'drilled_tab': watertight drafted eyelet torus with 0.00% undercuts!
+  const innerR = Math.max(1.3, bailHoleDiamMm * 0.5);
+  const wallT = Math.max(1.6, bailHoleDiamMm * 0.48);
+  const draftTan = Math.tan((clamp(Math.max(4.0, draftAngleDeg), 2, 14) * Math.PI) / 180);
+  const segsTheta = 48;
+
+  // Build CCW 2D cross-section loop in (r, z)
+  const loop = [];
+  if (isDouble) {
+    const halfH = bailThickness * 0.5;
+    const dOff = Math.min(halfH * draftTan, wallT * 0.3);
+    const bev = Math.min(0.35, wallT * 0.22);
+    // Outer wall from -halfH -> 0 -> +halfH (widest at z=0!)
+    loop.push([innerR + wallT - dOff - bev * 0.5, -halfH]);
+    loop.push([innerR + wallT, 0]);
+    loop.push([innerR + wallT - dOff - bev * 0.5, halfH]);
+    // Inner bore from +halfH -> 0 -> -halfH (narrowest at z=0!)
+    loop.push([innerR + dOff + bev * 0.4, halfH]);
+    loop.push([innerR, 0]);
+    loop.push([innerR + dOff + bev * 0.4, -halfH]);
+  } else {
+    // Flat back on z = 0 (parting plane), drafted inward on outside & outward on inside as z rises!
+    const dOff = Math.min(bailThickness * draftTan, wallT * 0.34);
+    const bev = Math.min(0.35, wallT * 0.22);
+    loop.push([innerR + wallT, 0]);
+    loop.push([innerR + wallT - dOff, bailThickness - bev]);
+    loop.push([innerR + wallT - dOff - bev * 0.6, bailThickness]);
+    loop.push([innerR + dOff + bev * 0.5, bailThickness]);
+    loop.push([innerR + dOff, bailThickness - bev]);
+    loop.push([innerR, 0]);
+  }
+
+  const N_prof = loop.length;
+  const positions = new Float32Array(segsTheta * N_prof * 3);
+  const indices = [];
+
+  for (let i = 0; i < segsTheta; i++) {
+    const th = (i / segsTheta) * Math.PI * 2;
+    const cosT = Math.cos(th);
+    const sinT = Math.sin(th);
+    for (let j = 0; j < N_prof; j++) {
+      const idx = (i * N_prof + j) * 3;
+      const [r, z] = loop[j];
+      positions[idx] = r * cosT;
+      positions[idx + 1] = r * sinT;
+      positions[idx + 2] = z + (isDouble ? bailThickness * 0.5 : 0);
+    }
+  }
+
+  for (let i = 0; i < segsTheta; i++) {
+    const iNext = (i + 1) % segsTheta;
+    for (let j = 0; j < N_prof; j++) {
+      const jNext = (j + 1) % N_prof;
+      const a = i * N_prof + j;
+      const b = iNext * N_prof + j;
+      const c = iNext * N_prof + jNext;
+      const d = i * N_prof + jNext;
+      indices.push(a, b, c);
+      indices.push(a, c, d);
+    }
+  }
+
+  const eyelet = new THREE.BufferGeometry();
+  eyelet.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  eyelet.setIndex(indices);
+  eyelet.translate(0, topY + innerR + wallT * 0.32, zOffset);
+  eyelet.computeVertexNormals();
+  return eyelet;
+}
+
+/**
+ * Main entry point: generates a 100% watertight, zero-undercut pendant pattern BufferGeometry (Z-up mm).
+ */
+export function generatePendantPatternGeometry(params) {
+  const {
+    shrinkagePct = 0,
+    includeSprue = false,
+    includeVents = false,
+    sprueStyle = 'bell',
+    sprueDiameterMm = 3.5,
+    sprueLengthMm = 14.0,
+    printOrientation = 'flat', // 'flat' | 'upright'
+  } = params;
+
+  const shrinkMult = 1 + shrinkagePct / 100;
+  const scaledParams = {
+    ...params,
+    widthMm: params.widthMm * shrinkMult,
+    heightMm: params.heightMm * shrinkMult,
+    thicknessMm: params.thicknessMm * shrinkMult,
+    bailHoleDiamMm: (params.bailHoleDiamMm || 3.6) * shrinkMult,
+  };
+
+  const body = buildPendantBody(scaledParams);
+  const parts = [body];
+
+  const bail = buildBailGeometry(scaledParams, body);
+  if (bail) parts.push(bail);
+
+  let combined = parts.length === 1 ? body : mergeGeometries(parts);
+  if (parts.length > 1) parts.forEach((p) => p.dispose());
+
+  if (includeSprue) {
+    // Attach pouring sprue cleanly to bottom (-Y) of pendant (opposite top bail!)
+    const sprueGeo = buildAttachedSprueGeometry(combined, 1.0, {
+      attachSide: '-y',
+      sprueStyle,
+      sprueDiameterMm,
+      sprueLengthMm,
+      embedMm: 1.2,
+      includeVents,
+    });
+    const withSprue = mergeGeometries([combined, sprueGeo]);
+    combined.dispose();
+    sprueGeo.dispose();
+    combined = withSprue;
+  }
+
+  if (includeSprue && printOrientation === 'upright') {
+    combined.applyQuaternion(getSprueBaseQuaternion('-y'));
+  }
+
+  combined.computeBoundingBox();
+  const cx = 0.5 * (combined.boundingBox.min.x + combined.boundingBox.max.x);
+  const cy = 0.5 * (combined.boundingBox.min.y + combined.boundingBox.max.y);
+  const minZ = combined.boundingBox.min.z;
+  combined.translate(-cx, -cy, -minZ);
+  combined.computeBoundingBox();
+  combined.computeBoundingSphere();
+
+  return combined;
+}

@@ -18,10 +18,17 @@ import {
   mergeGeometries,
   getSprueBaseQuaternion,
 } from './ringGeometry.js';
+import {
+  PENDANT_SHAPES,
+  PENDANT_PROFILES,
+  PENDANT_BAILS,
+  generatePendantPatternGeometry,
+} from './pendantGeometry.js';
 import { detectRingBore, deformRingGeometry } from './ringDeformer.js';
 import {
   parseStlArrayBuffer,
   analyzeGeometry,
+  auditMeshUndercuts,
   exportGeometryToBinaryStl,
   triggerBinaryDownload,
 } from './meshAnalysis.js';
@@ -36,6 +43,14 @@ const DEFAULT_DIMENSIONS = {
   draftAngleDeg: 2.5,
 };
 
+const DEFAULT_PENDANT_DIMENSIONS = {
+  widthMm: 22.0,
+  heightMm: 28.0,
+  thicknessMm: 3.2,
+  edgeBevelMm: 0.65,
+  draftAngleDeg: 4.0,
+};
+
 const SPRUE_STYLE_NOTES = {
   bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
   cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
@@ -47,7 +62,7 @@ const SPRUE_STYLE_NOTES = {
 // Application State
 // ---------------------------------------------------------------------------
 const state = {
-  mode: 'creator', // 'creator' | 'viewer'
+  mode: 'creator', // 'creator' | 'pendant' | 'viewer'
 
   // Ring Pattern Creator parameters
   creator: {
@@ -73,6 +88,36 @@ const state = {
     sprueStyle: 'bell',
     sprueDiameterMm: 3.5,
     sprueLengthMm: 14.0,
+  },
+
+  // Pendant Pattern Creator parameters
+  pendant: {
+    shape: 'coin',
+    profile: 'flat_bevel',
+    bailStyle: 'solid_tab',
+    bailHoleDiamMm: 3.6,
+    widthMm: 22.0,
+    heightMm: 28.0,
+    thicknessMm: 3.2,
+    edgeBevelMm: 0.65,
+    draftAngleDeg: 4.0,
+    alloyId: 'silver925',
+    shrinkagePct: 1.8,
+    includeSprue: false,
+    sprueStyle: 'bell',
+    sprueDiameterMm: 3.5,
+    sprueLengthMm: 14.0,
+    printOrientation: 'flat', // 'flat' | 'upright'
+    includeVents: false,
+  },
+
+  // Sand-Casting Flask dimensions (default 4.25" x 2.75")
+  flask: {
+    lengthIn: 4.25,
+    widthIn: 2.75,
+    rotated: false, // false => 2.75" X by 4.25" Y (vertical pour axis); true => 4.25" X by 2.75" Y
+    safeMarginMm: 12.0,
+    showFlask: true,
   },
 
   // STL Viewer files & tools
@@ -126,9 +171,11 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   tabCreator: $('tab-creator'),
+  tabPendant: $('tab-pendant'),
   tabViewer: $('tab-viewer'),
   loadedCountBadge: $('loaded-count-badge'),
   panelCreator: $('panel-creator'),
+  panelPendant: $('panel-pendant'),
   panelViewer: $('panel-viewer'),
   globalStlInput: $('global-stl-input'),
   viewerStlInput: $('viewer-stl-input'),
@@ -189,6 +236,44 @@ const els = {
   creatorExportBtn: $('creator-export-btn'),
   sendToViewerBtn: $('send-to-viewer-btn'),
   exportFilenamePreview: $('export-filename-preview'),
+
+  // Pendant Creator inputs
+  pendantShapeGrid: $('pendant-shape-grid'),
+  pendantShapeDesc: $('pendant-shape-desc'),
+  pendantProfileGrid: $('pendant-profile-grid'),
+  pendantProfileDesc: $('pendant-profile-desc'),
+  pendantBailGroup: $('pendant-bail-group'),
+  pendantBailDesc: $('pendant-bail-desc'),
+  pendantBailSizeWrap: $('pendant-bail-size-wrap'),
+  pendantBailHole: $('pendant-bail-hole'),
+  pendantBailHoleVal: $('pendant-bail-hole-val'),
+  pendantResetDimsBtn: $('pendant-reset-dims-btn'),
+  pendantWidth: $('pendant-width'),
+  pendantWidthVal: $('pendant-width-val'),
+  pendantHeight: $('pendant-height'),
+  pendantHeightVal: $('pendant-height-val'),
+  pendantThick: $('pendant-thick'),
+  pendantThickVal: $('pendant-thick-val'),
+  pendantThinWarn: $('pendant-thin-warn'),
+  pendantBevel: $('pendant-bevel'),
+  pendantBevelVal: $('pendant-bevel-val'),
+  pendantDraft: $('pendant-draft'),
+  pendantDraftVal: $('pendant-draft-val'),
+  pendantAlloyPreset: $('pendant-alloy-preset'),
+  pendantShrinkSlider: $('pendant-shrink-slider'),
+  pendantShrinkVal: $('pendant-shrink-val'),
+  pendantIncludeSprue: $('pendant-include-sprue'),
+  pendantSprueOptions: $('pendant-sprue-options'),
+  pendantSprueStyle: $('pendant-sprue-style'),
+  pendantSprueDiam: $('pendant-sprue-diam'),
+  pendantSprueDiamVal: $('pendant-sprue-diam-val'),
+  pendantSprueLen: $('pendant-sprue-len'),
+  pendantSprueLenVal: $('pendant-sprue-len-val'),
+  pendantSprueUpright: $('pendant-sprue-upright'),
+  pendantIncludeVents: $('pendant-include-vents'),
+  pendantExportBtn: $('pendant-export-btn'),
+  pendantToViewerBtn: $('pendant-to-viewer-btn'),
+  pendantFilenamePreview: $('pendant-filename-preview'),
 
   // Viewer inputs
   stlDropBox: $('stl-drop-box'),
@@ -253,8 +338,16 @@ const els = {
   materialGroup: $('material-group'),
   toggleWireframe: $('toggle-wireframe'),
   toggleParting: $('toggle-parting'),
+  toggleFlask: $('toggle-flask'),
   toggleGrid: $('toggle-grid'),
   cameraGroup: $('camera-group'),
+
+  // Flask controls
+  flaskFitBadge: $('flask-fit-badge'),
+  flaskLenIn: $('flask-len-in'),
+  flaskWidIn: $('flask-wid-in'),
+  flaskMmReadout: $('flask-mm-readout'),
+  flaskRotateBtn: $('flask-rotate-btn'),
 
   // Right metrics
   activeSourceBadge: $('active-source-badge'),
@@ -308,10 +401,10 @@ controls.minDistance = 8;
 controls.maxDistance = 400;
 controls.target.set(0, 3, 0);
 
-// Build-plate Grid (100mm x 100mm, 1mm / 10mm visual reference)
+// Build-plate Grid (140mm x 140mm, 10mm / 1mm reference — covers 4.25" x 2.75" flask cleanly)
 const gridGroup = new THREE.Group();
-const mainGrid = new THREE.GridHelper(100, 10, 0x4b5568, 0x282f3d);
-const fineGrid = new THREE.GridHelper(100, 100, 0x202633, 0x1c202a);
+const mainGrid = new THREE.GridHelper(140, 14, 0x4b5568, 0x282f3d);
+const fineGrid = new THREE.GridHelper(140, 140, 0x202633, 0x1c202a);
 fineGrid.position.y = -0.02;
 gridGroup.add(mainGrid, fineGrid);
 scene.add(gridGroup);
@@ -320,6 +413,68 @@ scene.add(gridGroup);
 const displayGroup = new THREE.Group();
 displayGroup.rotation.x = -Math.PI / 2;
 scene.add(displayGroup);
+
+// 3D Sand-Casting Flask Overlay (in Z-up mm space on build plate)
+const flaskGroup = new THREE.Group();
+displayGroup.add(flaskGroup);
+
+function rebuildFlaskOverlay() {
+  while (flaskGroup.children.length) {
+    const c = flaskGroup.children.pop();
+    c.geometry?.dispose();
+    c.material?.dispose();
+  }
+  flaskGroup.visible = state.flask.showFlask;
+
+  const lenMm = Math.max(25, (Number(state.flask.lengthIn) || 4.25) * 25.4);
+  const widMm = Math.max(25, (Number(state.flask.widthIn) || 2.75) * 25.4);
+  const fx = state.flask.rotated ? lenMm : widMm;
+  const fy = state.flask.rotated ? widMm : lenMm;
+  const margin = state.flask.safeMarginMm;
+
+  const makeRectLoop = (w, h, z, color, dashed = false) => {
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const pts = [
+      new THREE.Vector3(-hw, -hh, z),
+      new THREE.Vector3(hw, -hh, z),
+      new THREE.Vector3(hw, hh, z),
+      new THREE.Vector3(-hw, hh, z),
+      new THREE.Vector3(-hw, -hh, z),
+    ];
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = dashed
+      ? new THREE.LineDashedMaterial({ color, dashSize: 3.0, gapSize: 2.0, transparent: true, opacity: 0.72 })
+      : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 });
+    const line = new THREE.Line(geo, mat);
+    if (dashed) line.computeLineDistances();
+    return line;
+  };
+
+  // Outer amber border = Exact Inside Wall of Flask
+  flaskGroup.add(makeRectLoop(fx, fy, 0.12, 0xe5a94c, false));
+
+  // Inner dashed emerald border = Safe Packed-Sand Clearance Zone (12mm inside wall)
+  const safeX = Math.max(4, fx - margin * 2);
+  const safeY = Math.max(4, fy - margin * 2);
+  flaskGroup.add(makeRectLoop(safeX, safeY, 0.14, 0x34c77b, true));
+
+  // Subtle translucent fill showing safe interior zone
+  const safePlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(safeX, safeY),
+    new THREE.MeshBasicMaterial({
+      color: 0x34c77b,
+      transparent: true,
+      opacity: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  safePlane.position.z = 0.06;
+  flaskGroup.add(safePlane);
+
+  els.flaskMmReadout.textContent = `${fx.toFixed(1)} × ${fy.toFixed(1)} mm (${margin} mm safe wall)`;
+}
 
 // Sub-group holding active mesh + attached sprue + wireframe so viewer sprue orientation transforms them together
 const modelGroup = new THREE.Group();
@@ -382,6 +537,7 @@ const draftMaterial = createDraftAnalysisMaterial({
 
 // Active geometries & mesh
 let creatorGeometry = null;
+let pendantGeometry = null;
 let viewerWorkingGeometry = null;
 let viewerSprueGeometry = null;
 let activeMesh = null;
@@ -443,6 +599,9 @@ function rebuildViewerWorkingGeometry() {
 function getActiveGeometryAndScale() {
   if (state.mode === 'creator') {
     return { geometry: creatorGeometry, scale: 1.0 };
+  }
+  if (state.mode === 'pendant') {
+    return { geometry: pendantGeometry, scale: 1.0 };
   }
   const f = getActiveViewerFile();
   if (!f) return { geometry: null, scale: 1.0 };
@@ -598,9 +757,10 @@ function updatePartingAndDraftUniforms(geometry, scale) {
 
   if (axis === 'z') {
     pullVec.set(0, 0, 1);
-    // In split pattern mode, parting plane is the flat bottom (z = 0); otherwise mid-Z
-    const isSplit = state.mode === 'creator' && state.creator.patternMode !== 'full';
-    partingLocal = isSplit ? box.min.z : 0.5 * (box.min.z + box.max.z);
+    const isSingleSided =
+      (state.mode === 'creator' && state.creator.patternMode !== 'full') ||
+      (state.mode === 'pendant' && state.pendant.profile !== 'double_sided');
+    partingLocal = isSingleSided ? box.min.z : 0.5 * (box.min.z + box.max.z);
     partingPlaneMesh.rotation.set(0, 0, 0);
     partingPlaneMesh.position.set(
       0.5 * (box.min.x + box.max.x) * scale,
@@ -813,6 +973,63 @@ function rebuildCreatorRing(fitCamera = false) {
   });
 
   if (state.mode === 'creator') {
+    updateDisplayMesh(fitCamera);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pendant Pattern Creator Logic
+// ---------------------------------------------------------------------------
+function buildPendantFilename() {
+  const p = state.pendant;
+  const bailTag = p.bailStyle === 'none' ? '' : `-${p.bailStyle}`;
+  const shrinkTag = p.shrinkagePct > 0 ? `-shrink${p.shrinkagePct.toFixed(1)}pct` : '';
+  const sprueTag = p.includeSprue
+    ? `-sprue-${p.sprueStyle}${p.includeVents ? '-vents' : ''}`
+    : '';
+  return `pendant-${p.shape}-${p.profile}-${p.widthMm.toFixed(0)}x${p.heightMm.toFixed(0)}mm${bailTag}${shrinkTag}${sprueTag}.stl`;
+}
+
+function rebuildPendant(fitCamera = false) {
+  const p = state.pendant;
+  els.pendantWidthVal.textContent = `${p.widthMm.toFixed(1)} mm`;
+  els.pendantHeightVal.textContent = `${p.heightMm.toFixed(1)} mm`;
+  els.pendantThickVal.textContent = `${p.thicknessMm.toFixed(1)} mm`;
+  els.pendantThinWarn.classList.toggle('hidden', p.thicknessMm >= 2.0);
+  els.pendantBevelVal.textContent = `${p.edgeBevelMm.toFixed(2)} mm`;
+  els.pendantDraftVal.textContent = `${p.draftAngleDeg.toFixed(1)}°`;
+  els.pendantBailHoleVal.textContent = `${p.bailHoleDiamMm.toFixed(1)} mm`;
+  els.pendantBailSizeWrap.classList.toggle('hidden', p.bailStyle === 'none');
+  els.pendantShrinkVal.textContent = `${p.shrinkagePct.toFixed(1)}%`;
+  els.pendantSprueOptions.classList.toggle('hidden', !p.includeSprue);
+  els.pendantSprueDiamVal.textContent = `${p.sprueDiameterMm.toFixed(2)} mm`;
+  els.pendantSprueLenVal.textContent = `${p.sprueLengthMm.toFixed(0)} mm`;
+  els.pendantFilenamePreview.textContent = buildPendantFilename();
+
+  if (pendantGeometry) {
+    pendantGeometry.dispose();
+  }
+
+  pendantGeometry = generatePendantPatternGeometry({
+    shape: p.shape,
+    profile: p.profile,
+    bailStyle: p.bailStyle,
+    bailHoleDiamMm: p.bailHoleDiamMm,
+    widthMm: p.widthMm,
+    heightMm: p.heightMm,
+    thicknessMm: p.thicknessMm,
+    edgeBevelMm: p.edgeBevelMm,
+    draftAngleDeg: p.draftAngleDeg,
+    shrinkagePct: p.shrinkagePct,
+    includeSprue: p.includeSprue,
+    includeVents: p.includeVents,
+    sprueStyle: p.sprueStyle,
+    sprueDiameterMm: p.sprueDiameterMm,
+    sprueLengthMm: p.sprueLengthMm,
+    printOrientation: p.printOrientation,
+  });
+
+  if (state.mode === 'pendant') {
     updateDisplayMesh(fitCamera);
   }
 }
@@ -1109,8 +1326,10 @@ function updateMetricsUI(geometry, scale) {
 
   const activeSourceName =
     state.mode === 'creator'
-      ? 'Parametric'
-      : state.viewer.files.find((f) => f.id === state.viewer.activeFileId)?.name || 'STL';
+      ? 'Ring Creator'
+      : state.mode === 'pendant'
+        ? 'Pendant Creator'
+        : state.viewer.files.find((f) => f.id === state.viewer.activeFileId)?.name || 'STL';
   els.activeSourceBadge.textContent = activeSourceName;
   els.activeSourceBadge.title = activeSourceName;
 
@@ -1122,18 +1341,47 @@ function updateMetricsUI(geometry, scale) {
   els.statNormals.textContent = stats.invertedNormals ? 'Check normals' : 'Outward ✓';
   els.statNormals.style.color = stats.invertedNormals ? 'var(--warn)' : 'var(--good)';
 
+  // Flask Fit Check against inside dimensions (default 4.25" x 2.75" = 107.95 x 69.85 mm)
+  const flaskLenMm = Math.max(25, (Number(state.flask.lengthIn) || 4.25) * 25.4);
+  const flaskWidMm = Math.max(25, (Number(state.flask.widthIn) || 2.75) * 25.4);
+  const flaskLong = Math.max(flaskLenMm, flaskWidMm);
+  const flaskShort = Math.min(flaskLenMm, flaskWidMm);
+  const margin = state.flask.safeMarginMm;
+
+  // When pressing into a horizontal flask, the pattern lays across its two largest spans
+  const sortedDims = [stats.sizeX, stats.sizeY, stats.sizeZ].sort((a, b) => b - a);
+  const patLong = sortedDims[0];
+  const patShort = sortedDims[1];
+  const fitsInsideWall = patLong <= flaskLong && patShort <= flaskShort;
+  const fitsSafeMargin = patLong <= flaskLong - margin * 2 && patShort <= flaskShort - margin * 2;
+
+  els.flaskFitBadge.classList.remove('good-pill', 'warn-pill', 'bad-pill');
+  if (fitsSafeMargin) {
+    els.flaskFitBadge.textContent = 'Safe Fit ✓';
+    els.flaskFitBadge.classList.add('good-pill');
+  } else if (fitsInsideWall) {
+    els.flaskFitBadge.textContent = 'Tight Wall';
+    els.flaskFitBadge.classList.add('warn-pill');
+  } else {
+    els.flaskFitBadge.textContent = 'Too Large!';
+    els.flaskFitBadge.classList.add('bad-pill');
+  }
+
   // For Split Half mode, volume shown is for 1 half, so note cast weight = 2x half!
   const volForFullRingCm3 =
     state.mode === 'creator' && state.creator.patternMode === 'split_half'
       ? stats.volumeCm3 * 2
       : stats.volumeCm3;
 
+  const activeAlloyId =
+    state.mode === 'pendant' ? state.pendant.alloyId : state.mode === 'creator' ? state.creator.alloyId : null;
+
   els.weightTbody.innerHTML = '';
   for (const alloy of WEIGHT_ALLOYS) {
     const ringG = volForFullRingCm3 * alloy.densityGcm3;
     const meltG = ringG * 1.4; // +40% sprue & button pressure head
     const tr = document.createElement('tr');
-    if (state.mode === 'creator' && state.creator.alloyId === alloy.id) {
+    if (activeAlloyId && activeAlloyId === alloy.id) {
       tr.className = 'highlight';
     }
     tr.innerHTML = `
@@ -1144,8 +1392,50 @@ function updateMetricsUI(geometry, scale) {
     els.weightTbody.appendChild(tr);
   }
 
-  // Dynamic Sand-Casting Checklist
+  // Dynamic Sand-Casting Checklist (including live Undercut Audit + Flask Fit!)
   const checks = [];
+
+  // 1. Live Undercut Audit along active mold pull axis
+  let auditAxis = state.viewport.pullAxis;
+  let auditSingleSided = false;
+  if (state.mode === 'creator') {
+    auditAxis = state.creator.patternMode === 'full' && state.creator.printOrientation === 'upright' ? 'y' : 'z';
+    auditSingleSided = state.creator.patternMode !== 'full';
+  } else if (state.mode === 'pendant') {
+    auditAxis = state.pendant.includeSprue && state.pendant.printOrientation === 'upright' ? 'y' : 'z';
+    auditSingleSided = state.pendant.profile !== 'double_sided' && auditAxis === 'z';
+  }
+  const undercut = auditMeshUndercuts(geometry, { pullAxis: auditAxis, singleSided: auditSingleSided });
+  if (undercut.cleanRelease) {
+    checks.push({
+      cls: 'ok',
+      text: `Undercut audit: ${undercut.undercutPct.toFixed(1)}% along ${auditAxis.toUpperCase()} — clean sand pull ✓`,
+    });
+  } else {
+    checks.push({
+      cls: 'warn',
+      text: `Undercut audit: ${undercut.undercutPct.toFixed(1)}% overhang along ${auditAxis.toUpperCase()} — inspect with “Draft Check” or rotate pull axis.`,
+    });
+  }
+
+  // 2. Flask Fit Check
+  if (!fitsInsideWall) {
+    checks.push({
+      cls: 'warn',
+      text: `Pattern footprint (${patLong.toFixed(1)} × ${patShort.toFixed(1)} mm) exceeds your ${state.flask.lengthIn}" × ${state.flask.widthIn}" flask interior (${flaskLong.toFixed(1)} × ${flaskShort.toFixed(1)} mm).`,
+    });
+  } else if (!fitsSafeMargin) {
+    checks.push({
+      cls: 'warn',
+      text: `Fits inside ${state.flask.lengthIn}" × ${state.flask.widthIn}" flask, but leaves < ${margin} mm of packed sand clearance near the wall.`,
+    });
+  } else {
+    checks.push({
+      cls: 'ok',
+      text: `Fits inside your ${state.flask.lengthIn}" × ${state.flask.widthIn}" flask with ≥ ${margin} mm safe sand wall clearance.`,
+    });
+  }
+
   if (state.mode === 'creator') {
     const c = state.creator;
     if (c.wallThicknessMm < 1.5) {
@@ -1195,6 +1485,36 @@ function updateMetricsUI(geometry, scale) {
         text: 'Shrinkage is 0%. Silver/gold/bronze typically shrink 1.5–2.0% when cooling.',
       });
     }
+  } else if (state.mode === 'pendant') {
+    const p = state.pendant;
+    if (p.thicknessMm < 2.0) {
+      checks.push({
+        cls: 'warn',
+        text: `Thickness (${p.thicknessMm.toFixed(1)} mm) is thin for wide sand-cast pendants — aim for ≥ 2.4 mm to prevent cold shuts.`,
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: `Thickness (${p.thicknessMm.toFixed(1)} mm) & ${p.draftAngleDeg.toFixed(1)}° draft are well suited for clean Delft clay impressions.`,
+      });
+    }
+    if (p.profile === 'double_sided') {
+      checks.push({
+        cls: 'tip',
+        text: 'Double-Sided Pillow parts along the mid-plane — press halfway into drag sand, dust parting powder, then ram the cope.',
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: 'Flat-back pendant rests flush on Z = 0 — prints support-free and forms a clean 1-sided drag impression.',
+      });
+    }
+    if (p.bailStyle === 'solid_tab') {
+      checks.push({
+        cls: 'ok',
+        text: 'Solid Bail Tab avoids fragile sand cores — simply drill your jump-ring hole after casting.',
+      });
+    }
   } else {
     if (state.viewer.includeSprue) {
       const styleLabel = els.viewerSprueStyle.selectedOptions[0]?.textContent || state.viewer.sprueStyle;
@@ -1240,22 +1560,35 @@ function updateMetricsUI(geometry, scale) {
 function setMode(mode) {
   state.mode = mode;
   const isCreator = mode === 'creator';
+  const isPendant = mode === 'pendant';
+  const isViewer = mode === 'viewer';
 
   els.tabCreator.classList.toggle('active', isCreator);
-  els.tabViewer.classList.toggle('active', !isCreator);
+  els.tabPendant.classList.toggle('active', isPendant);
+  els.tabViewer.classList.toggle('active', isViewer);
   els.tabCreator.setAttribute('aria-selected', String(isCreator));
-  els.tabViewer.setAttribute('aria-selected', String(!isCreator));
+  els.tabPendant.setAttribute('aria-selected', String(isPendant));
+  els.tabViewer.setAttribute('aria-selected', String(isViewer));
 
   els.panelCreator.classList.toggle('hidden', !isCreator);
-  els.panelViewer.classList.toggle('hidden', isCreator);
+  els.panelPendant.classList.toggle('hidden', !isPendant);
+  els.panelViewer.classList.toggle('hidden', !isViewer);
 
-  if (isCreator && state.viewer.caliperActive) {
+  if (!isViewer && state.viewer.caliperActive) {
     setCaliperActive(false);
   }
   clearCaliper();
 
-  els.headerExportBtn.textContent = isCreator ? 'Export Pattern STL' : 'Export STL';
-  els.headerExportBtn.disabled = !isCreator && !state.viewer.activeFileId;
+  if (isPendant && !pendantGeometry) {
+    rebuildPendant(false);
+  }
+
+  els.headerExportBtn.textContent = isCreator
+    ? 'Export Ring STL'
+    : isPendant
+      ? 'Export Pendant STL'
+      : 'Export STL';
+  els.headerExportBtn.disabled = isViewer && !state.viewer.activeFileId;
 
   updateDisplayMesh(true);
 }
@@ -1266,6 +1599,13 @@ function exportActiveStl() {
 
   if (state.mode === 'creator') {
     const filename = buildExportFilename();
+    const buf = exportGeometryToBinaryStl(geometry, {
+      scale: 1.0,
+      headerText: `Ring Foundry Studio | ${filename}`,
+    });
+    triggerBinaryDownload(buf, filename);
+  } else if (state.mode === 'pendant') {
+    const filename = buildPendantFilename();
     const buf = exportGeometryToBinaryStl(geometry, {
       scale: 1.0,
       headerText: `Ring Foundry Studio | ${filename}`,
@@ -1324,14 +1664,16 @@ function exportActiveStl() {
 // UI Initialization & Event Binding
 // ---------------------------------------------------------------------------
 function initUi() {
-  // Populate Alloy dropdown
+  // Populate Alloy dropdowns (Ring & Pendant)
   for (const alloy of ALLOYS) {
     const opt = document.createElement('option');
     opt.value = alloy.id;
     opt.textContent = `${alloy.name} (${alloy.shrinkagePct.toFixed(1)}%)`;
     els.alloyPreset.appendChild(opt);
+    els.pendantAlloyPreset.appendChild(opt.cloneNode(true));
   }
   els.alloyPreset.value = state.creator.alloyId;
+  els.pendantAlloyPreset.value = state.pendant.alloyId;
   els.alloyNote.textContent = ALLOYS.find((a) => a.id === state.creator.alloyId)?.notes || '';
 
   // Populate Band Profile buttons
@@ -1379,8 +1721,71 @@ function initUi() {
   }
   els.signetShapeDesc.textContent = SIGNET_SHAPES[0].description;
 
+  // Populate Pendant Shapes, Profiles & Bail Styles
+  for (const sh of PENDANT_SHAPES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `profile-btn${sh.id === state.pendant.shape ? ' active' : ''}`;
+    btn.dataset.pshape = sh.id;
+    btn.textContent = sh.name;
+    btn.addEventListener('click', () => {
+      state.pendant.shape = sh.id;
+      for (const b of els.pendantShapeGrid.querySelectorAll('.profile-btn')) {
+        b.classList.toggle('active', b.dataset.pshape === sh.id);
+      }
+      els.pendantShapeDesc.textContent = sh.description;
+      if (sh.id === 'coin' && Math.abs(state.pendant.widthMm - state.pendant.heightMm) > 0.5) {
+        const d = Math.round(0.5 * (state.pendant.widthMm + state.pendant.heightMm));
+        state.pendant.widthMm = d;
+        state.pendant.heightMm = d;
+        els.pendantWidth.value = String(d);
+        els.pendantHeight.value = String(d);
+      }
+      rebuildPendant(false);
+    });
+    els.pendantShapeGrid.appendChild(btn);
+  }
+  els.pendantShapeDesc.textContent = PENDANT_SHAPES[0].description;
+
+  for (const prof of PENDANT_PROFILES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `profile-btn${prof.id === state.pendant.profile ? ' active' : ''}`;
+    btn.dataset.pprof = prof.id;
+    btn.textContent = prof.name;
+    btn.addEventListener('click', () => {
+      state.pendant.profile = prof.id;
+      for (const b of els.pendantProfileGrid.querySelectorAll('.profile-btn')) {
+        b.classList.toggle('active', b.dataset.pprof === prof.id);
+      }
+      els.pendantProfileDesc.textContent = prof.description;
+      rebuildPendant(false);
+    });
+    els.pendantProfileGrid.appendChild(btn);
+  }
+  els.pendantProfileDesc.textContent = PENDANT_PROFILES[0].description;
+
+  for (const bail of PENDANT_BAILS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `seg-btn${bail.id === state.pendant.bailStyle ? ' active' : ''}`;
+    btn.dataset.pbail = bail.id;
+    btn.textContent = bail.id === 'solid_tab' ? 'Solid Tab' : bail.id === 'drilled_tab' ? 'Drafted Hole' : 'None';
+    btn.addEventListener('click', () => {
+      state.pendant.bailStyle = bail.id;
+      for (const b of els.pendantBailGroup.querySelectorAll('.seg-btn')) {
+        b.classList.toggle('active', b.dataset.pbail === bail.id);
+      }
+      els.pendantBailDesc.textContent = bail.description;
+      rebuildPendant(false);
+    });
+    els.pendantBailGroup.appendChild(btn);
+  }
+  els.pendantBailDesc.textContent = PENDANT_BAILS[0].description;
+
   // Mode Tabs
   els.tabCreator.addEventListener('click', () => setMode('creator'));
+  els.tabPendant.addEventListener('click', () => setMode('pendant'));
   els.tabViewer.addEventListener('click', () => setMode('viewer'));
 
   // File Inputs
@@ -1561,6 +1966,7 @@ function initUi() {
   // Export & Send to Viewer
   els.headerExportBtn.addEventListener('click', exportActiveStl);
   els.creatorExportBtn.addEventListener('click', exportActiveStl);
+  els.pendantExportBtn.addEventListener('click', exportActiveStl);
   els.viewerExportBtn.addEventListener('click', exportActiveStl);
 
   const sendCurrentPatternToViewer = () => {
@@ -1572,6 +1978,125 @@ function initUi() {
   };
   els.sendToViewerBtn.addEventListener('click', sendCurrentPatternToViewer);
   els.loadPatternIntoViewer.addEventListener('click', sendCurrentPatternToViewer);
+
+  els.pendantToViewerBtn.addEventListener('click', () => {
+    if (!pendantGeometry) rebuildPendant(false);
+    if (!pendantGeometry) return;
+    const filename = buildPendantFilename();
+    const buf = exportGeometryToBinaryStl(pendantGeometry, { scale: 1.0 });
+    addStlBuffer(filename, buf, buf.byteLength);
+    setMode('viewer');
+  });
+
+  // Pendant Creator Controls
+  els.pendantBailHole.addEventListener('input', () => {
+    state.pendant.bailHoleDiamMm = parseFloat(els.pendantBailHole.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantWidth.addEventListener('input', () => {
+    state.pendant.widthMm = parseFloat(els.pendantWidth.value);
+    if (state.pendant.shape === 'coin') {
+      state.pendant.heightMm = state.pendant.widthMm;
+      els.pendantHeight.value = String(state.pendant.heightMm);
+    }
+    rebuildPendant(false);
+  });
+
+  els.pendantHeight.addEventListener('input', () => {
+    state.pendant.heightMm = parseFloat(els.pendantHeight.value);
+    if (state.pendant.shape === 'coin') {
+      state.pendant.widthMm = state.pendant.heightMm;
+      els.pendantWidth.value = String(state.pendant.widthMm);
+    }
+    rebuildPendant(false);
+  });
+
+  els.pendantThick.addEventListener('input', () => {
+    state.pendant.thicknessMm = parseFloat(els.pendantThick.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantBevel.addEventListener('input', () => {
+    state.pendant.edgeBevelMm = parseFloat(els.pendantBevel.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantDraft.addEventListener('input', () => {
+    state.pendant.draftAngleDeg = parseFloat(els.pendantDraft.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantResetDimsBtn.addEventListener('click', () => {
+    Object.assign(state.pendant, DEFAULT_PENDANT_DIMENSIONS);
+    els.pendantWidth.value = String(DEFAULT_PENDANT_DIMENSIONS.widthMm);
+    els.pendantHeight.value = String(DEFAULT_PENDANT_DIMENSIONS.heightMm);
+    els.pendantThick.value = String(DEFAULT_PENDANT_DIMENSIONS.thicknessMm);
+    els.pendantBevel.value = String(DEFAULT_PENDANT_DIMENSIONS.edgeBevelMm);
+    els.pendantDraft.value = String(DEFAULT_PENDANT_DIMENSIONS.draftAngleDeg);
+    rebuildPendant(false);
+  });
+
+  els.pendantAlloyPreset.addEventListener('change', () => {
+    const alloy = ALLOYS.find((a) => a.id === els.pendantAlloyPreset.value);
+    if (!alloy) return;
+    state.pendant.alloyId = alloy.id;
+    state.pendant.shrinkagePct = alloy.shrinkagePct;
+    els.pendantShrinkSlider.value = String(alloy.shrinkagePct);
+    rebuildPendant(false);
+  });
+
+  els.pendantShrinkSlider.addEventListener('input', () => {
+    state.pendant.shrinkagePct = parseFloat(els.pendantShrinkSlider.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantIncludeSprue.addEventListener('change', () => {
+    state.pendant.includeSprue = els.pendantIncludeSprue.checked;
+    rebuildPendant(true);
+  });
+
+  els.pendantSprueStyle.addEventListener('change', () => {
+    state.pendant.sprueStyle = els.pendantSprueStyle.value;
+    rebuildPendant(false);
+  });
+
+  els.pendantSprueDiam.addEventListener('input', () => {
+    state.pendant.sprueDiameterMm = parseFloat(els.pendantSprueDiam.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantSprueLen.addEventListener('input', () => {
+    state.pendant.sprueLengthMm = parseFloat(els.pendantSprueLen.value);
+    rebuildPendant(false);
+  });
+
+  els.pendantSprueUpright.addEventListener('change', () => {
+    state.pendant.printOrientation = els.pendantSprueUpright.checked ? 'upright' : 'flat';
+    rebuildPendant(true);
+  });
+
+  els.pendantIncludeVents.addEventListener('change', () => {
+    state.pendant.includeVents = els.pendantIncludeVents.checked;
+    rebuildPendant(false);
+  });
+
+  // Flask Controls
+  const onFlaskChange = () => {
+    state.flask.lengthIn = Math.max(1.5, parseFloat(els.flaskLenIn.value) || 4.25);
+    state.flask.widthIn = Math.max(1.5, parseFloat(els.flaskWidIn.value) || 2.75);
+    rebuildFlaskOverlay();
+    const { geometry, scale } = getActiveGeometryAndScale();
+    if (geometry) updateMetricsUI(geometry, scale);
+  };
+  els.flaskLenIn.addEventListener('input', onFlaskChange);
+  els.flaskWidIn.addEventListener('input', onFlaskChange);
+  els.flaskRotateBtn.addEventListener('click', () => {
+    state.flask.rotated = !state.flask.rotated;
+    rebuildFlaskOverlay();
+    const { geometry, scale } = getActiveGeometryAndScale();
+    if (geometry) updateMetricsUI(geometry, scale);
+  });
 
   // Viewer Inspection Tools
   els.caliperToggleBtn.addEventListener('click', () => {
@@ -1812,6 +2337,12 @@ function initUi() {
     partingPlaneMesh.visible = state.viewport.showPartingPlane;
   });
 
+  els.toggleFlask.addEventListener('click', () => {
+    state.flask.showFlask = !state.flask.showFlask;
+    els.toggleFlask.classList.toggle('active', state.flask.showFlask);
+    flaskGroup.visible = state.flask.showFlask;
+  });
+
   els.toggleGrid.addEventListener('click', () => {
     state.viewport.showGrid = !state.viewport.showGrid;
     els.toggleGrid.classList.toggle('active', state.viewport.showGrid);
@@ -1872,6 +2403,7 @@ function animate() {
 
 // Boot
 initUi();
+rebuildFlaskOverlay();
 updateViewerAdjustReadouts();
 rebuildCreatorRing(true);
 resizeViewport();
