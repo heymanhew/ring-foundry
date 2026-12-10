@@ -1,0 +1,1579 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  ALLOYS,
+  WEIGHT_ALLOYS,
+  RING_PROFILES,
+  usSizeToDiameterMm,
+  diameterMmToUsSize,
+  diameterMmToEuSize,
+  usSizeToUkSize,
+  formatUsSize,
+} from './ringData.js';
+import {
+  generateRingPatternGeometry,
+  buildAttachedSprueGeometry,
+  mergeGeometries,
+  getSprueBaseQuaternion,
+} from './ringGeometry.js';
+import {
+  parseStlArrayBuffer,
+  analyzeGeometry,
+  exportGeometryToBinaryStl,
+  triggerBinaryDownload,
+} from './meshAnalysis.js';
+import { createDraftAnalysisMaterial } from './draftMaterial.js';
+
+const SPRUE_STYLE_NOTES = {
+  bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
+  cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
+  fan: 'Thin wide fishtail ribbon gate — feeds wide bands evenly and files off cleanly.',
+  ybranch: 'Shared pouring cup splitting into two angled feeder arms — great for heavy signet rings.',
+};
+
+// ---------------------------------------------------------------------------
+// Application State
+// ---------------------------------------------------------------------------
+const state = {
+  mode: 'creator', // 'creator' | 'viewer'
+
+  // Ring Pattern Creator parameters
+  creator: {
+    useCustomDiameter: false,
+    usSize: 9.0,
+    customDiameterMm: 18.95,
+    alloyId: 'silver925',
+    shrinkagePct: 1.8,
+    profile: 'comfort',
+    bandWidthMm: 5.5,
+    wallThicknessMm: 2.2,
+    edgeRoundingMm: 0.45,
+    draftAngleDeg: 2.5,
+    signetShape: 'oval',
+    signetFaceWidthMm: 12.0,
+    signetTopThicknessMm: 4.4,
+    patternMode: 'full', // 'full' | 'split_half' | 'split_pair'
+    printOrientation: 'flat', // 'flat' | 'upright'
+    includeSprue: false,
+    includeVents: false,
+    sprueStyle: 'bell',
+    sprueDiameterMm: 3.5,
+    sprueLengthMm: 14.0,
+  },
+
+  // STL Viewer files & tools
+  viewer: {
+    files: [], // { id, name, geometry, sizeBytes }
+    activeFileId: null,
+    scaleMode: 'percent', // 'percent' | 'ringsize'
+    scaleFactor: 1.0,
+    measuredInnerMm: 18.14,
+    targetUsSize: 9.0,
+    resizeShrinkPct: 1.8,
+    includeSprue: false,
+    sprueStyle: 'bell',
+    sprueSide: '-y',
+    sprueDiameterMm: 3.5,
+    sprueLengthMm: 14.0,
+    sprueEmbedMm: 1.2,
+    standOnSprueBase: true,
+    includeVents: false,
+    clipAxis: 'off', // 'off' | 'x' | 'y' | 'z'
+    clipFraction: 0.5,
+    caliperActive: false,
+    caliperPoints: [], // world Vector3[]
+    lastCaliperMm: null,
+  },
+
+  // Viewport display state
+  viewport: {
+    materialPreset: 'silver', // 'silver' | 'gold' | 'bronze' | 'pla' | 'draft'
+    pullAxis: 'z', // 'z' | 'y' | 'x'
+    wireframe: false,
+    showPartingPlane: false,
+    showGrid: true,
+  },
+};
+
+// ---------------------------------------------------------------------------
+// DOM References
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  tabCreator: $('tab-creator'),
+  tabViewer: $('tab-viewer'),
+  loadedCountBadge: $('loaded-count-badge'),
+  panelCreator: $('panel-creator'),
+  panelViewer: $('panel-viewer'),
+  globalStlInput: $('global-stl-input'),
+  viewerStlInput: $('viewer-stl-input'),
+  emptyStlInput: $('empty-stl-input'),
+  headerExportBtn: $('header-export-btn'),
+
+  // Creator inputs
+  customDiamToggle: $('custom-diam-toggle'),
+  usSizeControls: $('us-size-controls'),
+  customDiamControls: $('custom-diam-controls'),
+  usSizeSlider: $('us-size-slider'),
+  usSizeReadout: $('us-size-readout'),
+  customDiamInput: $('custom-diam-input'),
+  convDiam: $('conv-diam'),
+  convEu: $('conv-eu'),
+  convUk: $('conv-uk'),
+  printedDiamBadge: $('printed-diam-badge'),
+  alloyPreset: $('alloy-preset'),
+  shrinkageSlider: $('shrinkage-slider'),
+  shrinkageReadout: $('shrinkage-readout'),
+  alloyNote: $('alloy-note'),
+  profileGrid: $('profile-grid'),
+  profileDesc: $('profile-desc'),
+  signetOptions: $('signet-options'),
+  signetShapeGroup: $('signet-shape-group'),
+  signetFaceWidth: $('signet-face-width'),
+  signetFaceWidthVal: $('signet-face-width-val'),
+  signetTopThick: $('signet-top-thick'),
+  signetTopThickVal: $('signet-top-thick-val'),
+  bandWidth: $('band-width'),
+  bandWidthVal: $('band-width-val'),
+  wallThick: $('wall-thick'),
+  wallThickVal: $('wall-thick-val'),
+  thinWallWarn: $('thin-wall-warn'),
+  edgeRound: $('edge-round'),
+  edgeRoundVal: $('edge-round-val'),
+  draftAngle: $('draft-angle'),
+  draftAngleVal: $('draft-angle-val'),
+  patternModeGroup: $('pattern-mode-group'),
+  splitModeHint: $('split-mode-hint'),
+  orientationGroup: $('orientation-group'),
+  orientationHint: $('orientation-hint'),
+  includeSprue: $('include-sprue'),
+  includeVents: $('include-vents'),
+  sprueOptions: $('sprue-options'),
+  creatorSprueStyle: $('creator-sprue-style'),
+  creatorSprueDesc: $('creator-sprue-desc'),
+  sprueDiam: $('sprue-diam'),
+  sprueDiamVal: $('sprue-diam-val'),
+  sprueLen: $('sprue-len'),
+  sprueLenVal: $('sprue-len-val'),
+  creatorExportBtn: $('creator-export-btn'),
+  sendToViewerBtn: $('send-to-viewer-btn'),
+  exportFilenamePreview: $('export-filename-preview'),
+
+  // Viewer inputs
+  stlDropBox: $('stl-drop-box'),
+  stlFileList: $('stl-file-list'),
+  caliperToggleBtn: $('caliper-toggle-btn'),
+  caliperResult: $('caliper-result'),
+  caliperDistMm: $('caliper-dist-mm'),
+  caliperUsSize: $('caliper-us-size'),
+  caliperClearBtn: $('caliper-clear-btn'),
+  caliperBanner: $('caliper-banner'),
+  clipAxisGroup: $('clip-axis-group'),
+  clipSliderWrap: $('clip-slider-wrap'),
+  clipSlider: $('clip-slider'),
+  clipVal: $('clip-val'),
+  viewerScalePill: $('viewer-scale-pill'),
+  scaleModeGroup: $('scale-mode-group'),
+  scalePercentPanel: $('scale-percent-panel'),
+  scaleRingsizePanel: $('scale-ringsize-panel'),
+  viewerScaleSlider: $('viewer-scale-slider'),
+  viewerScaleVal: $('viewer-scale-val'),
+  measuredInnerMm: $('measured-inner-mm'),
+  useCaliperBtn: $('use-caliper-btn'),
+  targetUsResize: $('target-us-resize'),
+  targetUsResizeVal: $('target-us-resize-val'),
+  resizeShrinkPct: $('resize-shrink-pct'),
+  resizeShrinkVal: $('resize-shrink-val'),
+  viewerIncludeSprue: $('viewer-include-sprue'),
+  viewerSprueOptions: $('viewer-sprue-options'),
+  viewerSprueStyle: $('viewer-sprue-style'),
+  viewerSprueDesc: $('viewer-sprue-desc'),
+  viewerSprueSideGroup: $('viewer-sprue-side-group'),
+  viewerSprueDiam: $('viewer-sprue-diam'),
+  viewerSprueDiamVal: $('viewer-sprue-diam-val'),
+  viewerSprueLen: $('viewer-sprue-len'),
+  viewerSprueLenVal: $('viewer-sprue-len-val'),
+  viewerSprueEmbed: $('viewer-sprue-embed'),
+  viewerSprueEmbedVal: $('viewer-sprue-embed-val'),
+  viewerStandOnSprue: $('viewer-stand-on-sprue'),
+  viewerIncludeVents: $('viewer-include-vents'),
+  viewerExportBtn: $('viewer-export-btn'),
+
+  // Viewport & Overlays
+  viewportWrap: $('viewport-wrap'),
+  viewport: $('viewport'),
+  dragOverlay: $('drag-overlay'),
+  draftLegend: $('draft-legend'),
+  pullAxisGroup: $('pull-axis-group'),
+  viewerEmptyState: $('viewer-empty-state'),
+  loadPatternIntoViewer: $('load-pattern-into-viewer'),
+  materialGroup: $('material-group'),
+  toggleWireframe: $('toggle-wireframe'),
+  toggleParting: $('toggle-parting'),
+  toggleGrid: $('toggle-grid'),
+  cameraGroup: $('camera-group'),
+
+  // Right metrics
+  activeSourceBadge: $('active-source-badge'),
+  statX: $('stat-x'),
+  statY: $('stat-y'),
+  statZ: $('stat-z'),
+  statVol: $('stat-vol'),
+  statTris: $('stat-tris'),
+  statNormals: $('stat-normals'),
+  weightTbody: $('weight-tbody'),
+  foundryChecklist: $('foundry-checklist'),
+};
+
+// ---------------------------------------------------------------------------
+// Three.js Scene Setup
+// ---------------------------------------------------------------------------
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
+camera.position.set(34, 30, 38);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.localClippingEnabled = true;
+els.viewport.appendChild(renderer.domElement);
+
+// Procedural metallic studio environment (no external HDRI needed)
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// Key / Fill / Rim lights
+const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.35);
+keyLight.position.set(45, 70, 50);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xb9d0f5, 0.55);
+fillLight.position.set(-55, 25, -40);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xf6c77c, 0.45);
+rimLight.position.set(0, -35, -50);
+scene.add(rimLight);
+
+// Controls
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 8;
+controls.maxDistance = 400;
+controls.target.set(0, 3, 0);
+
+// Build-plate Grid (100mm x 100mm, 1mm / 10mm visual reference)
+const gridGroup = new THREE.Group();
+const mainGrid = new THREE.GridHelper(100, 10, 0x4b5568, 0x282f3d);
+const fineGrid = new THREE.GridHelper(100, 100, 0x202633, 0x1c202a);
+fineGrid.position.y = -0.02;
+gridGroup.add(mainGrid, fineGrid);
+scene.add(gridGroup);
+
+// Z-up STL display container: rotates STL Z-up into Three.js Y-up cleanly
+const displayGroup = new THREE.Group();
+displayGroup.rotation.x = -Math.PI / 2;
+scene.add(displayGroup);
+
+// Sub-group holding active mesh + attached sprue + wireframe so viewer sprue orientation transforms them together
+const modelGroup = new THREE.Group();
+displayGroup.add(modelGroup);
+
+// Clipping plane (world space)
+const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1000);
+const activeClipPlanes = [];
+
+// Parting Plane visual helper (in displayGroup Z-up space)
+const partingPlaneGeo = new THREE.PlaneGeometry(60, 60);
+const partingPlaneMat = new THREE.MeshBasicMaterial({
+  color: 0xe5a94c,
+  transparent: true,
+  opacity: 0.16,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+const partingPlaneMesh = new THREE.Mesh(partingPlaneGeo, partingPlaneMat);
+partingPlaneMesh.visible = false;
+displayGroup.add(partingPlaneMesh);
+
+// Caliper Visuals (in world space)
+const caliperGroup = new THREE.Group();
+scene.add(caliperGroup);
+
+// Materials
+const standardMaterials = {
+  silver: new THREE.MeshStandardMaterial({
+    color: 0xe8ecf0,
+    metalness: 0.94,
+    roughness: 0.17,
+    side: THREE.DoubleSide,
+  }),
+  gold: new THREE.MeshStandardMaterial({
+    color: 0xefc35b,
+    metalness: 0.95,
+    roughness: 0.16,
+    side: THREE.DoubleSide,
+  }),
+  bronze: new THREE.MeshStandardMaterial({
+    color: 0xc9884e,
+    metalness: 0.91,
+    roughness: 0.23,
+    side: THREE.DoubleSide,
+  }),
+  pla: new THREE.MeshStandardMaterial({
+    color: 0x4f95c9,
+    metalness: 0.06,
+    roughness: 0.52,
+    side: THREE.DoubleSide,
+  }),
+};
+
+const draftMaterial = createDraftAnalysisMaterial({
+  pullAxis: new THREE.Vector3(0, 0, 1),
+  partingPlaneCoord: 0,
+  minDraftDeg: 1.5,
+});
+
+// Active geometries & mesh
+let creatorGeometry = null;
+let viewerSprueGeometry = null;
+let activeMesh = null;
+let viewerSprueMesh = null;
+let wireframeOverlay = null;
+
+const sprueAccentMaterial = new THREE.MeshStandardMaterial({
+  color: 0xe59b4c,
+  metalness: 0.72,
+  roughness: 0.28,
+  side: THREE.DoubleSide,
+});
+
+function getActiveMaterial() {
+  const mat =
+    state.viewport.materialPreset === 'draft'
+      ? draftMaterial
+      : standardMaterials[state.viewport.materialPreset] || standardMaterials.silver;
+  mat.clippingPlanes = activeClipPlanes;
+  mat.needsUpdate = true;
+  return mat;
+}
+
+function getActiveGeometryAndScale() {
+  if (state.mode === 'creator') {
+    return { geometry: creatorGeometry, scale: 1.0 };
+  }
+  const f = state.viewer.files.find((x) => x.id === state.viewer.activeFileId);
+  if (!f) return { geometry: null, scale: 1.0 };
+  return { geometry: f.geometry, scale: state.viewer.scaleFactor };
+}
+
+function updateDisplayMesh(fitCamera = false) {
+  if (activeMesh) {
+    modelGroup.remove(activeMesh);
+    activeMesh = null;
+  }
+  if (viewerSprueMesh) {
+    modelGroup.remove(viewerSprueMesh);
+    viewerSprueMesh = null;
+  }
+  if (viewerSprueGeometry) {
+    viewerSprueGeometry.dispose();
+    viewerSprueGeometry = null;
+  }
+  if (wireframeOverlay) {
+    modelGroup.remove(wireframeOverlay);
+    wireframeOverlay.geometry.dispose();
+    wireframeOverlay.material.dispose();
+    wireframeOverlay = null;
+  }
+
+  modelGroup.position.set(0, 0, 0);
+  modelGroup.quaternion.identity();
+
+  const { geometry, scale } = getActiveGeometryAndScale();
+  els.viewerEmptyState.classList.toggle('hidden', !(state.mode === 'viewer' && !geometry));
+
+  if (!geometry) {
+    updateMetricsUI(null, 1.0);
+    return;
+  }
+
+  const mat = getActiveMaterial();
+  activeMesh = new THREE.Mesh(geometry, mat);
+  activeMesh.scale.setScalar(scale);
+  modelGroup.add(activeMesh);
+
+  if (state.mode === 'viewer' && state.viewer.includeSprue) {
+    viewerSprueGeometry = buildAttachedSprueGeometry(geometry, scale, {
+      attachSide: state.viewer.sprueSide,
+      sprueStyle: state.viewer.sprueStyle,
+      sprueDiameterMm: state.viewer.sprueDiameterMm,
+      sprueLengthMm: state.viewer.sprueLengthMm,
+      embedMm: state.viewer.sprueEmbedMm,
+      includeVents: state.viewer.includeVents,
+    });
+    const sprueMat =
+      state.viewport.materialPreset === 'draft' ? draftMaterial : sprueAccentMaterial;
+    sprueMat.clippingPlanes = activeClipPlanes;
+    sprueMat.needsUpdate = true;
+    viewerSprueMesh = new THREE.Mesh(viewerSprueGeometry, sprueMat);
+    modelGroup.add(viewerSprueMesh);
+
+    if (state.viewer.standOnSprueBase) {
+      modelGroup.quaternion.copy(getSprueBaseQuaternion(state.viewer.sprueSide));
+    }
+
+    // Compute combined Z-up bounding box inside displayGroup and ground cleanly on Z = 0
+    modelGroup.updateMatrixWorld(true);
+    const invDisplay = new THREE.Matrix4().copy(displayGroup.matrixWorld).invert();
+    const combinedBox = new THREE.Box3();
+    for (const child of [activeMesh, viewerSprueMesh]) {
+      child.geometry.computeBoundingBox();
+      const b = child.geometry.boundingBox.clone();
+      const m = new THREE.Matrix4().multiplyMatrices(invDisplay, child.matrixWorld);
+      b.applyMatrix4(m);
+      combinedBox.union(b);
+    }
+    const cx = 0.5 * (combinedBox.min.x + combinedBox.max.x);
+    const cy = 0.5 * (combinedBox.min.y + combinedBox.max.y);
+    modelGroup.position.set(-cx, -cy, -combinedBox.min.z);
+  }
+
+  if (state.viewport.wireframe) {
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x0b0d12,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35,
+      clippingPlanes: activeClipPlanes,
+    });
+    wireframeOverlay = new THREE.Mesh(geometry.clone(), wireMat);
+    wireframeOverlay.scale.setScalar(scale * 1.001);
+    modelGroup.add(wireframeOverlay);
+  }
+
+  updatePartingAndDraftUniforms(geometry, scale);
+  updateClippingPlane();
+  updateMetricsUI(geometry, scale);
+
+  if (fitCamera) {
+    fitCameraToActiveMesh();
+  }
+}
+
+function updatePartingAndDraftUniforms(geometry, scale) {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const sizeX = (box.max.x - box.min.x) * scale;
+  const sizeY = (box.max.y - box.min.y) * scale;
+  const sizeZ = (box.max.z - box.min.z) * scale;
+  const maxSpan = Math.max(sizeX, sizeY, sizeZ, 24);
+
+  const axis = state.viewport.pullAxis;
+  let pullVec = new THREE.Vector3(0, 0, 1);
+  let partingLocal = 0;
+
+  if (axis === 'z') {
+    pullVec.set(0, 0, 1);
+    // In split pattern mode, parting plane is the flat bottom (z = 0); otherwise mid-Z
+    const isSplit = state.mode === 'creator' && state.creator.patternMode !== 'full';
+    partingLocal = isSplit ? box.min.z : 0.5 * (box.min.z + box.max.z);
+    partingPlaneMesh.rotation.set(0, 0, 0);
+    partingPlaneMesh.position.set(
+      0.5 * (box.min.x + box.max.x) * scale,
+      0.5 * (box.min.y + box.max.y) * scale,
+      partingLocal * scale
+    );
+  } else if (axis === 'y') {
+    pullVec.set(0, 1, 0);
+    partingLocal = 0.5 * (box.min.y + box.max.y);
+    partingPlaneMesh.rotation.set(Math.PI / 2, 0, 0);
+    partingPlaneMesh.position.set(
+      0.5 * (box.min.x + box.max.x) * scale,
+      partingLocal * scale,
+      0.5 * (box.min.z + box.max.z) * scale
+    );
+  } else {
+    pullVec.set(1, 0, 0);
+    partingLocal = 0.5 * (box.min.x + box.max.x);
+    partingPlaneMesh.rotation.set(0, Math.PI / 2, 0);
+    partingPlaneMesh.position.set(
+      partingLocal * scale,
+      0.5 * (box.min.y + box.max.y) * scale,
+      0.5 * (box.min.z + box.max.z) * scale
+    );
+  }
+
+  partingPlaneMesh.scale.setScalar((maxSpan * 1.45) / 60);
+  partingPlaneMesh.visible = state.viewport.showPartingPlane;
+
+  draftMaterial.uniforms.uPullAxis.value.copy(pullVec);
+  draftMaterial.uniforms.uPartingCoord.value = partingLocal;
+}
+
+function updateClippingPlane() {
+  activeClipPlanes.length = 0;
+  if (state.mode === 'viewer' && state.viewer.clipAxis !== 'off' && activeMesh) {
+    const worldBox = new THREE.Box3().setFromObject(activeMesh);
+    const f = state.viewer.clipFraction;
+
+    if (state.viewer.clipAxis === 'z') {
+      // STL Z maps to World Y
+      const yCut = THREE.MathUtils.lerp(worldBox.min.y, worldBox.max.y, f);
+      clipPlane.set(new THREE.Vector3(0, -1, 0), yCut);
+    } else if (state.viewer.clipAxis === 'x') {
+      const xCut = THREE.MathUtils.lerp(worldBox.min.x, worldBox.max.x, f);
+      clipPlane.set(new THREE.Vector3(-1, 0, 0), xCut);
+    } else if (state.viewer.clipAxis === 'y') {
+      // STL Y maps to World -Z
+      const zCut = THREE.MathUtils.lerp(worldBox.max.z, worldBox.min.z, f);
+      clipPlane.set(new THREE.Vector3(0, 0, 1), -zCut);
+    }
+    activeClipPlanes.push(clipPlane);
+  }
+
+  if (activeMesh) {
+    activeMesh.material.clippingPlanes = activeClipPlanes;
+    activeMesh.material.needsUpdate = true;
+  }
+  if (viewerSprueMesh) {
+    viewerSprueMesh.material.clippingPlanes = activeClipPlanes;
+    viewerSprueMesh.material.needsUpdate = true;
+  }
+  if (wireframeOverlay) {
+    wireframeOverlay.material.clippingPlanes = activeClipPlanes;
+    wireframeOverlay.material.needsUpdate = true;
+  }
+}
+
+function fitCameraToActiveMesh(view = 'iso') {
+  if (!activeMesh) return;
+  const worldBox = new THREE.Box3().setFromObject(activeMesh);
+  if (viewerSprueMesh) {
+    worldBox.expandByObject(viewerSprueMesh);
+  }
+  const size = worldBox.getSize(new THREE.Vector3());
+  const center = worldBox.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 12);
+  const dist = maxDim * 2.15;
+
+  controls.target.copy(center);
+
+  if (view === 'top') {
+    camera.position.set(center.x, center.y + dist, center.z + 0.01);
+  } else if (view === 'front') {
+    camera.position.set(center.x, center.y + maxDim * 0.15, center.z + dist);
+  } else if (view === 'side') {
+    camera.position.set(center.x + dist, center.y + maxDim * 0.15, center.z);
+  } else {
+    camera.position.set(center.x + dist * 0.68, center.y + dist * 0.62, center.z + dist * 0.72);
+  }
+  controls.update();
+}
+
+// ---------------------------------------------------------------------------
+// Ring Pattern Creator Logic
+// ---------------------------------------------------------------------------
+function getTargetInnerDiameterMm() {
+  if (state.creator.useCustomDiameter) {
+    return Math.max(10, Math.min(32, Number(state.creator.customDiameterMm) || 18.95));
+  }
+  return usSizeToDiameterMm(state.creator.usSize);
+}
+
+function getPrintedInnerDiameterMm() {
+  const target = getTargetInnerDiameterMm();
+  return target * (1 + state.creator.shrinkagePct / 100);
+}
+
+function buildExportFilename() {
+  const c = state.creator;
+  const targetDiam = getTargetInnerDiameterMm();
+  const usApprox = c.useCustomDiameter ? `${targetDiam.toFixed(2)}mm` : `US${c.usSize}`;
+  const splitTag =
+    c.patternMode === 'split_half'
+      ? '-half'
+      : c.patternMode === 'split_pair'
+        ? '-splitpair'
+        : '';
+  const sprueTag = c.includeSprue
+    ? `-sprue-${c.sprueStyle}${c.includeVents ? '-vents' : ''}`
+    : '';
+  const shrinkTag = c.shrinkagePct > 0 ? `-shrink${c.shrinkagePct.toFixed(1)}pct` : '';
+  const shapeTag = c.profile === 'signet' ? `-${c.signetShape}` : '';
+  return `ring-${c.profile}${shapeTag}-${usApprox}${shrinkTag}${splitTag}${sprueTag}.stl`;
+}
+
+function rebuildCreatorRing(fitCamera = false) {
+  const c = state.creator;
+  const targetDiam = getTargetInnerDiameterMm();
+  const printedDiam = getPrintedInnerDiameterMm();
+  const usDisplay = c.useCustomDiameter ? diameterMmToUsSize(targetDiam) : c.usSize;
+
+  // Update size readouts
+  els.usSizeReadout.textContent = `US ${formatUsSize(c.usSize)}`;
+  els.convDiam.textContent = `${targetDiam.toFixed(2)} mm`;
+  els.convEu.textContent = `${diameterMmToEuSize(targetDiam).toFixed(1)}`;
+  els.convUk.textContent = usSizeToUkSize(usDisplay);
+  els.printedDiamBadge.textContent = `Print Ø ${printedDiam.toFixed(2)} mm`;
+  els.shrinkageReadout.textContent = `${c.shrinkagePct.toFixed(1)}%`;
+
+  // Update slider readouts
+  els.bandWidthVal.textContent = `${c.bandWidthMm.toFixed(2)} mm`;
+  els.wallThickVal.textContent = `${c.wallThicknessMm.toFixed(1)} mm`;
+  els.thinWallWarn.classList.toggle('hidden', c.wallThicknessMm >= 1.5);
+  els.edgeRoundVal.textContent = `${c.edgeRoundingMm.toFixed(2)} mm`;
+  els.draftAngleVal.textContent = `${c.draftAngleDeg.toFixed(1)}°`;
+  els.signetFaceWidthVal.textContent = `${c.signetFaceWidthMm.toFixed(1)} mm`;
+  els.signetTopThickVal.textContent = `${c.signetTopThicknessMm.toFixed(1)} mm`;
+  els.sprueDiamVal.textContent = `${c.sprueDiameterMm.toFixed(2)} mm`;
+  els.sprueLenVal.textContent = `${c.sprueLengthMm.toFixed(0)} mm`;
+
+  els.signetOptions.classList.toggle('hidden', c.profile !== 'signet');
+  els.sprueOptions.classList.toggle('hidden', !c.includeSprue);
+  els.creatorSprueDesc.textContent = SPRUE_STYLE_NOTES[c.sprueStyle] || '';
+  els.exportFilenamePreview.textContent = buildExportFilename();
+
+  const splitHints = {
+    full: '1-piece pattern pressed halfway into drag sand, then cope packed on top.',
+    split_half: 'Flat-backed half ring (Z = 0) — prints support-free on FDM. Print 2 copies to press cope & drag.',
+    split_pair: 'Both flat-backed halves side-by-side on Z = 0 — ready to slice & print with zero supports.',
+  };
+  els.splitModeHint.textContent = splitHints[c.patternMode];
+
+  const isSplitMode = c.patternMode !== 'full';
+  const effectiveOrient = isSplitMode ? 'flat' : c.printOrientation;
+  for (const b of els.orientationGroup.querySelectorAll('.seg-btn')) {
+    b.classList.toggle('active', b.dataset.orient === effectiveOrient);
+    if (b.dataset.orient === 'upright') {
+      b.disabled = isSplitMode;
+    }
+  }
+  els.orientationHint.textContent = isSplitMode
+    ? 'Split halves always lie flat on their Z = 0 parting plane for support-free printing.'
+    : effectiveOrient === 'upright'
+      ? c.includeSprue
+        ? 'Flat pouring cup end of the sprue sits squarely on the build plate (Z = 0).'
+        : 'Ring stands upright on the bottom shank (Z = 0).'
+      : 'Ring lies flat on the build plate (Z = 0).';
+
+  // Rebuild geometry
+  if (creatorGeometry) {
+    creatorGeometry.dispose();
+  }
+
+  creatorGeometry = generateRingPatternGeometry({
+    profile: c.profile,
+    innerDiameterMm: printedDiam,
+    bandWidthMm: c.bandWidthMm,
+    wallThicknessMm: c.wallThicknessMm,
+    edgeRoundingMm: c.edgeRoundingMm,
+    draftAngleDeg: c.draftAngleDeg,
+    signetFaceWidthMm: Math.max(c.signetFaceWidthMm, c.bandWidthMm + 1.0),
+    signetTopThicknessMm: Math.max(c.signetTopThicknessMm, c.wallThicknessMm + 0.8),
+    signetShape: c.signetShape,
+    patternMode: c.patternMode,
+    printOrientation: effectiveOrient,
+    includeSprue: c.includeSprue,
+    includeVents: c.includeVents,
+    sprueStyle: c.sprueStyle,
+    sprueDiameterMm: c.sprueDiameterMm,
+    sprueLengthMm: c.sprueLengthMm,
+  });
+
+  if (state.mode === 'creator') {
+    updateDisplayMesh(fitCamera);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// STL Viewer & Inspector Logic
+// ---------------------------------------------------------------------------
+let nextFileId = 1;
+
+async function loadStlFiles(fileList) {
+  const arr = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith('.stl'));
+  if (!arr.length) return;
+
+  for (const file of arr) {
+    try {
+      const buffer = await file.arrayBuffer();
+      addStlBuffer(file.name, buffer, file.size);
+    } catch (err) {
+      console.error('Failed to parse STL:', file.name, err);
+      alert(`Could not read "${file.name}": ${err.message}`);
+    }
+  }
+
+  setMode('viewer');
+}
+
+function addStlBuffer(name, arrayBuffer, sizeBytes = arrayBuffer.byteLength) {
+  const geometry = parseStlArrayBuffer(arrayBuffer);
+  const id = `stl-${nextFileId++}`;
+  state.viewer.files.push({ id, name, geometry, sizeBytes });
+  state.viewer.activeFileId = id;
+  resetViewerScale();
+  clearCaliper();
+  renderFileList();
+}
+
+function selectViewerFile(id) {
+  state.viewer.activeFileId = id;
+  resetViewerScale();
+  clearCaliper();
+  renderFileList();
+  if (state.mode === 'viewer') {
+    updateDisplayMesh(true);
+  }
+}
+
+function removeViewerFile(id) {
+  const idx = state.viewer.files.findIndex((f) => f.id === id);
+  if (idx === -1) return;
+  state.viewer.files[idx].geometry.dispose();
+  state.viewer.files.splice(idx, 1);
+
+  if (state.viewer.activeFileId === id) {
+    state.viewer.activeFileId = state.viewer.files[0]?.id || null;
+    resetViewerScale();
+    clearCaliper();
+  }
+  renderFileList();
+  if (state.mode === 'viewer') {
+    updateDisplayMesh(true);
+  }
+}
+
+function renderFileList() {
+  const count = state.viewer.files.length;
+  els.loadedCountBadge.textContent = String(count);
+  els.loadedCountBadge.classList.toggle('hidden', count === 0);
+  els.viewerExportBtn.disabled = !state.viewer.activeFileId;
+
+  els.stlFileList.innerHTML = '';
+  for (const item of state.viewer.files) {
+    const li = document.createElement('li');
+    li.className = `file-item${item.id === state.viewer.activeFileId ? ' active' : ''}`;
+
+    const left = document.createElement('div');
+    left.style.minWidth = '0';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'file-item-name';
+    nameEl.textContent = item.name;
+    nameEl.title = item.name;
+
+    const kb = Math.max(1, Math.round(item.sizeBytes / 1024));
+    const metaEl = document.createElement('div');
+    metaEl.className = 'file-item-meta';
+    metaEl.textContent = `${kb.toLocaleString()} KB`;
+
+    left.append(nameEl, metaEl);
+
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'file-remove-btn';
+    rmBtn.title = 'Remove from list';
+    rmBtn.textContent = '×';
+    rmBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeViewerFile(item.id);
+    });
+
+    li.append(left, rmBtn);
+    li.addEventListener('click', () => selectViewerFile(item.id));
+    els.stlFileList.appendChild(li);
+  }
+}
+
+function resetViewerScale() {
+  state.viewer.scaleFactor = 1.0;
+  els.viewerScaleSlider.value = '100';
+  updateViewerScaleReadouts();
+}
+
+function recomputeRingSizeScale() {
+  const curMm = Math.max(5, Number(els.measuredInnerMm.value) || 18.14);
+  const targetMm = usSizeToDiameterMm(state.viewer.targetUsSize);
+  const targetWithShrink = targetMm * (1 + state.viewer.resizeShrinkPct / 100);
+  state.viewer.scaleFactor = targetWithShrink / curMm;
+  updateViewerScaleReadouts();
+  if (state.mode === 'viewer') updateDisplayMesh(false);
+}
+
+function updateViewerScaleReadouts() {
+  const pct = state.viewer.scaleFactor * 100;
+  els.viewerScalePill.textContent = `${pct.toFixed(1)}%`;
+  els.viewerScaleVal.textContent = `${pct.toFixed(1)}%`;
+  const tMm = usSizeToDiameterMm(state.viewer.targetUsSize);
+  els.targetUsResizeVal.textContent = `US ${formatUsSize(state.viewer.targetUsSize)} (${tMm.toFixed(2)} mm)`;
+  els.resizeShrinkVal.textContent = `${state.viewer.resizeShrinkPct.toFixed(1)}%`;
+}
+
+// ---------------------------------------------------------------------------
+// 2-Point Caliper Tool
+// ---------------------------------------------------------------------------
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+let pointerDownPos = null;
+
+function setCaliperActive(active) {
+  state.viewer.caliperActive = active;
+  els.caliperToggleBtn.textContent = active ? 'Disable Caliper' : 'Enable Caliper';
+  els.caliperToggleBtn.classList.toggle('btn-primary', active);
+  els.caliperToggleBtn.classList.toggle('btn-secondary', !active);
+  els.caliperBanner.classList.toggle('hidden', !active);
+  els.viewport.style.cursor = active ? 'crosshair' : 'default';
+}
+
+function clearCaliper() {
+  state.viewer.caliperPoints = [];
+  state.viewer.lastCaliperMm = null;
+  while (caliperGroup.children.length) {
+    const child = caliperGroup.children.pop();
+    child.geometry?.dispose();
+    child.material?.dispose();
+  }
+  els.caliperResult.classList.add('hidden');
+  els.useCaliperBtn.disabled = true;
+}
+
+function addCaliperPoint(worldPoint) {
+  if (state.viewer.caliperPoints.length >= 2) {
+    clearCaliper();
+  }
+  state.viewer.caliperPoints.push(worldPoint.clone());
+
+  const dotGeo = new THREE.SphereGeometry(0.45, 16, 16);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffc857, depthTest: false });
+  const dot = new THREE.Mesh(dotGeo, dotMat);
+  dot.position.copy(worldPoint);
+  dot.renderOrder = 999;
+  caliperGroup.add(dot);
+
+  if (state.viewer.caliperPoints.length === 2) {
+    const [p1, p2] = state.viewer.caliperPoints;
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xffc857, depthTest: false });
+    const line = new THREE.Line(lineGeo, lineMat);
+    line.renderOrder = 998;
+    caliperGroup.add(line);
+
+    const distMm = p1.distanceTo(p2);
+    state.viewer.lastCaliperMm = distMm;
+    els.caliperDistMm.textContent = `${distMm.toFixed(2)} mm`;
+
+    if (distMm >= 12.5 && distMm <= 26.0) {
+      const approxUs = diameterMmToUsSize(distMm);
+      els.caliperUsSize.textContent = `US ${formatUsSize(approxUs)}`;
+    } else {
+      els.caliperUsSize.textContent = 'n/a';
+    }
+    els.caliperResult.classList.remove('hidden');
+    els.useCaliperBtn.disabled = false;
+  }
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!state.viewer.caliperActive || !activeMesh || !pointerDownPos) return;
+  const move = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+  if (move > 4) return; // user was orbiting
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+  const hits = raycaster.intersectObject(activeMesh, false);
+  if (hits.length > 0) {
+    addCaliperPoint(hits[0].point);
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.viewer.caliperActive) {
+    setCaliperActive(false);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Metrics, Weight Calculator & Foundry Checklist
+// ---------------------------------------------------------------------------
+function updateMetricsUI(geometry, scale) {
+  if (!geometry) {
+    els.activeSourceBadge.textContent = 'Empty';
+    els.statX.textContent = '—';
+    els.statY.textContent = '—';
+    els.statZ.textContent = '—';
+    els.statVol.textContent = '—';
+    els.statTris.textContent = '—';
+    els.statNormals.textContent = '—';
+    els.weightTbody.innerHTML = '';
+    els.foundryChecklist.innerHTML =
+      '<li class="tip">Load an STL file or switch to Ring Pattern Creator to analyze geometry and metal weight.</li>';
+    return;
+  }
+
+  const stats = analyzeGeometry(geometry, scale);
+
+  const activeSourceName =
+    state.mode === 'creator'
+      ? 'Parametric'
+      : state.viewer.files.find((f) => f.id === state.viewer.activeFileId)?.name || 'STL';
+  els.activeSourceBadge.textContent = activeSourceName;
+  els.activeSourceBadge.title = activeSourceName;
+
+  els.statX.textContent = `${stats.sizeX.toFixed(2)} mm`;
+  els.statY.textContent = `${stats.sizeY.toFixed(2)} mm`;
+  els.statZ.textContent = `${stats.sizeZ.toFixed(2)} mm`;
+  els.statVol.textContent = `${stats.volumeCm3.toFixed(3)} cm³`;
+  els.statTris.textContent = stats.triangleCount.toLocaleString();
+  els.statNormals.textContent = stats.invertedNormals ? 'Check normals' : 'Outward ✓';
+  els.statNormals.style.color = stats.invertedNormals ? 'var(--warn)' : 'var(--good)';
+
+  // For Split Half mode, volume shown is for 1 half, so note cast weight = 2x half!
+  const volForFullRingCm3 =
+    state.mode === 'creator' && state.creator.patternMode === 'split_half'
+      ? stats.volumeCm3 * 2
+      : stats.volumeCm3;
+
+  els.weightTbody.innerHTML = '';
+  for (const alloy of WEIGHT_ALLOYS) {
+    const ringG = volForFullRingCm3 * alloy.densityGcm3;
+    const meltG = ringG * 1.4; // +40% sprue & button pressure head
+    const tr = document.createElement('tr');
+    if (state.mode === 'creator' && state.creator.alloyId === alloy.id) {
+      tr.className = 'highlight';
+    }
+    tr.innerHTML = `
+      <td>${alloy.shortName}</td>
+      <td class="num">${ringG.toFixed(1)} g</td>
+      <td class="num">${meltG.toFixed(1)} g</td>
+    `;
+    els.weightTbody.appendChild(tr);
+  }
+
+  // Dynamic Sand-Casting Checklist
+  const checks = [];
+  if (state.mode === 'creator') {
+    const c = state.creator;
+    if (c.wallThicknessMm < 1.5) {
+      checks.push({
+        cls: 'warn',
+        text: `Wall thickness (${c.wallThicknessMm.toFixed(1)} mm) is thin for gravity sand casting. Aim for ≥ 1.8 mm so molten metal fills cleanly.`,
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: `Wall thickness (${c.wallThicknessMm.toFixed(1)} mm) is solid for Delft clay / Petrobond flow.`,
+      });
+    }
+
+    if (c.draftAngleDeg >= 1.5) {
+      checks.push({
+        cls: 'ok',
+        text: `Draft taper (${c.draftAngleDeg.toFixed(1)}°) helps pull the pattern out without tearing the central sand core.`,
+      });
+    } else {
+      checks.push({
+        cls: 'warn',
+        text: `Draft taper is ${c.draftAngleDeg.toFixed(1)}°. Adding 2–3° draft prevents vertical walls from dragging sand.`,
+      });
+    }
+
+    if (c.patternMode === 'full') {
+      checks.push({
+        cls: 'tip',
+        text: 'Using an FDM printer? Try “Split Pair ×2” to print flat-backed halves with zero supports, then sand lightly before pressing.',
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: 'Flat-backed split pattern sits flush on Z = 0 — prints support-free and aligns cleanly on the flask parting line.',
+      });
+    }
+
+    if (c.shrinkagePct > 0) {
+      checks.push({
+        cls: 'ok',
+        text: `Oversized +${c.shrinkagePct.toFixed(1)}% so the cooled metal ring finishes close to target size.`,
+      });
+    } else {
+      checks.push({
+        cls: 'tip',
+        text: 'Shrinkage is 0%. Silver/gold/bronze typically shrink 1.5–2.0% when cooling.',
+      });
+    }
+  } else {
+    if (state.viewer.includeSprue) {
+      const styleLabel = els.viewerSprueStyle.selectedOptions[0]?.textContent || state.viewer.sprueStyle;
+      checks.push({
+        cls: 'ok',
+        text: `${styleLabel} (${state.viewer.sprueDiameterMm.toFixed(2)} mm neck Ø, ${state.viewer.sprueLengthMm.toFixed(0)} mm long${state.viewer.includeVents ? ' + 2 air vents' : ''}) attached on ${state.viewer.sprueSide.toUpperCase()} side and included in STL export.`,
+      });
+    }
+    checks.push({
+      cls: 'tip',
+      text: 'Click “Draft Check” in the bottom toolbar and switch Pull Axis (Z/Y/X) to spot red undercuts before pressing into sand.',
+    });
+    checks.push({
+      cls: 'tip',
+      text: 'Use the Cross-Section Slicer to check for paper-thin prongs or hollow interiors meant for lost-wax rather than sand casting.',
+    });
+    if (Math.max(stats.sizeX, stats.sizeY, stats.sizeZ) > 90) {
+      checks.push({
+        cls: 'warn',
+        text: 'Model exceeds 90 mm — check if it was exported in inches/meters or verify scale before slicing.',
+      });
+    } else if (Math.max(stats.sizeX, stats.sizeY, stats.sizeZ) < 5) {
+      checks.push({
+        cls: 'warn',
+        text: 'Model is smaller than 5 mm — it may have been exported in cm or inches (try 2540% for inches → mm).',
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: `Dimensions (${stats.sizeX.toFixed(1)} × ${stats.sizeY.toFixed(1)} × ${stats.sizeZ.toFixed(1)} mm) look right for millimeter-scale jewelry.`,
+      });
+    }
+  }
+
+  els.foundryChecklist.innerHTML = checks
+    .map((item) => `<li class="${item.cls}">${item.text}</li>`)
+    .join('');
+}
+
+// ---------------------------------------------------------------------------
+// Mode Switching & Export
+// ---------------------------------------------------------------------------
+function setMode(mode) {
+  state.mode = mode;
+  const isCreator = mode === 'creator';
+
+  els.tabCreator.classList.toggle('active', isCreator);
+  els.tabViewer.classList.toggle('active', !isCreator);
+  els.tabCreator.setAttribute('aria-selected', String(isCreator));
+  els.tabViewer.setAttribute('aria-selected', String(!isCreator));
+
+  els.panelCreator.classList.toggle('hidden', !isCreator);
+  els.panelViewer.classList.toggle('hidden', isCreator);
+
+  if (isCreator && state.viewer.caliperActive) {
+    setCaliperActive(false);
+  }
+  clearCaliper();
+
+  els.headerExportBtn.textContent = isCreator ? 'Export Pattern STL' : 'Export Scaled STL';
+  els.headerExportBtn.disabled = !isCreator && !state.viewer.activeFileId;
+
+  updateDisplayMesh(true);
+}
+
+function exportActiveStl() {
+  const { geometry, scale } = getActiveGeometryAndScale();
+  if (!geometry) return;
+
+  if (state.mode === 'creator') {
+    const filename = buildExportFilename();
+    const buf = exportGeometryToBinaryStl(geometry, {
+      scale: 1.0,
+      headerText: `Ring Foundry Studio | ${filename}`,
+    });
+    triggerBinaryDownload(buf, filename);
+  } else {
+    const f = state.viewer.files.find((x) => x.id === state.viewer.activeFileId);
+    const baseName = (f?.name || 'model.stl').replace(/\.stl$/i, '');
+    const pctTag = Math.abs(scale - 1) > 0.0005 ? `-scale${(scale * 100).toFixed(1)}pct` : '';
+    const sprueTag = state.viewer.includeSprue
+      ? `-sprue-${state.viewer.sprueStyle}${state.viewer.includeVents ? '-vents' : ''}`
+      : '';
+    const filename = `${baseName}${pctTag}${sprueTag}.stl`;
+
+    if (state.viewer.includeSprue && viewerSprueGeometry) {
+      const scaledClone = geometry.clone();
+      scaledClone.scale(scale, scale, scale);
+      const combined = mergeGeometries([scaledClone, viewerSprueGeometry]);
+      if (state.viewer.standOnSprueBase) {
+        combined.applyQuaternion(getSprueBaseQuaternion(state.viewer.sprueSide));
+      }
+      combined.computeBoundingBox();
+      const cx = 0.5 * (combined.boundingBox.min.x + combined.boundingBox.max.x);
+      const cy = 0.5 * (combined.boundingBox.min.y + combined.boundingBox.max.y);
+      combined.translate(-cx, -cy, -combined.boundingBox.min.z);
+
+      const buf = exportGeometryToBinaryStl(combined, {
+        scale: 1.0,
+        headerText: `Ring Foundry Studio | Scaled ${(scale * 100).toFixed(2)}% + Sprue`,
+      });
+      scaledClone.dispose();
+      combined.dispose();
+      triggerBinaryDownload(buf, filename);
+    } else {
+      const buf = exportGeometryToBinaryStl(geometry, {
+        scale,
+        headerText: `Ring Foundry Studio | Scaled ${(scale * 100).toFixed(2)}%`,
+      });
+      triggerBinaryDownload(buf, filename);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// UI Initialization & Event Binding
+// ---------------------------------------------------------------------------
+function initUi() {
+  // Populate Alloy dropdown
+  for (const alloy of ALLOYS) {
+    const opt = document.createElement('option');
+    opt.value = alloy.id;
+    opt.textContent = `${alloy.name} (${alloy.shrinkagePct.toFixed(1)}%)`;
+    els.alloyPreset.appendChild(opt);
+  }
+  els.alloyPreset.value = state.creator.alloyId;
+  els.alloyNote.textContent = ALLOYS.find((a) => a.id === state.creator.alloyId)?.notes || '';
+
+  // Populate Band Profile buttons
+  for (const prof of RING_PROFILES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `profile-btn${prof.id === state.creator.profile ? ' active' : ''}`;
+    btn.dataset.profile = prof.id;
+    btn.textContent = prof.name;
+    btn.addEventListener('click', () => {
+      state.creator.profile = prof.id;
+      for (const b of els.profileGrid.querySelectorAll('.profile-btn')) {
+        b.classList.toggle('active', b.dataset.profile === prof.id);
+      }
+      els.profileDesc.textContent = prof.description;
+      rebuildCreatorRing(false);
+    });
+    els.profileGrid.appendChild(btn);
+  }
+  els.profileDesc.textContent = RING_PROFILES[0].description;
+
+  // Mode Tabs
+  els.tabCreator.addEventListener('click', () => setMode('creator'));
+  els.tabViewer.addEventListener('click', () => setMode('viewer'));
+
+  // File Inputs
+  const onFileChange = (e) => {
+    if (e.target.files?.length) {
+      loadStlFiles(e.target.files);
+      e.target.value = '';
+    }
+  };
+  els.globalStlInput.addEventListener('change', onFileChange);
+  els.viewerStlInput.addEventListener('change', onFileChange);
+  els.emptyStlInput.addEventListener('change', onFileChange);
+
+  // Global Drag & Drop
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragDepth++;
+    els.dragOverlay.classList.remove('hidden');
+    els.stlDropBox.classList.add('drag-active');
+  });
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault();
+  });
+  window.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      els.dragOverlay.classList.add('hidden');
+      els.stlDropBox.classList.remove('drag-active');
+    }
+  });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    els.dragOverlay.classList.add('hidden');
+    els.stlDropBox.classList.remove('drag-active');
+    if (e.dataTransfer?.files?.length) {
+      loadStlFiles(e.dataTransfer.files);
+    }
+  });
+
+  // Creator Controls
+  els.customDiamToggle.addEventListener('change', () => {
+    state.creator.useCustomDiameter = els.customDiamToggle.checked;
+    els.usSizeControls.classList.toggle('hidden', state.creator.useCustomDiameter);
+    els.customDiamControls.classList.toggle('hidden', !state.creator.useCustomDiameter);
+    if (state.creator.useCustomDiameter) {
+      const d = usSizeToDiameterMm(state.creator.usSize);
+      state.creator.customDiameterMm = Number(d.toFixed(2));
+      els.customDiamInput.value = d.toFixed(2);
+    }
+    rebuildCreatorRing(false);
+  });
+
+  els.usSizeSlider.addEventListener('input', () => {
+    state.creator.usSize = parseFloat(els.usSizeSlider.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.customDiamInput.addEventListener('input', () => {
+    state.creator.customDiameterMm = parseFloat(els.customDiamInput.value) || 18.95;
+    rebuildCreatorRing(false);
+  });
+
+  els.alloyPreset.addEventListener('change', () => {
+    const alloy = ALLOYS.find((a) => a.id === els.alloyPreset.value);
+    if (!alloy) return;
+    state.creator.alloyId = alloy.id;
+    state.creator.shrinkagePct = alloy.shrinkagePct;
+    els.shrinkageSlider.value = String(alloy.shrinkagePct);
+    els.alloyNote.textContent = alloy.notes;
+    rebuildCreatorRing(false);
+  });
+
+  els.shrinkageSlider.addEventListener('input', () => {
+    state.creator.shrinkagePct = parseFloat(els.shrinkageSlider.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.signetShapeGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-shape]');
+    if (!btn) return;
+    state.creator.signetShape = btn.dataset.shape;
+    for (const b of els.signetShapeGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    rebuildCreatorRing(false);
+  });
+
+  els.signetFaceWidth.addEventListener('input', () => {
+    state.creator.signetFaceWidthMm = parseFloat(els.signetFaceWidth.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.signetTopThick.addEventListener('input', () => {
+    state.creator.signetTopThicknessMm = parseFloat(els.signetTopThick.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.bandWidth.addEventListener('input', () => {
+    state.creator.bandWidthMm = parseFloat(els.bandWidth.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.wallThick.addEventListener('input', () => {
+    state.creator.wallThicknessMm = parseFloat(els.wallThick.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.edgeRound.addEventListener('input', () => {
+    state.creator.edgeRoundingMm = parseFloat(els.edgeRound.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.draftAngle.addEventListener('input', () => {
+    state.creator.draftAngleDeg = parseFloat(els.draftAngle.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.patternModeGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mode]');
+    if (!btn) return;
+    state.creator.patternMode = btn.dataset.mode;
+    for (const b of els.patternModeGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    rebuildCreatorRing(true);
+  });
+
+  els.orientationGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-orient]');
+    if (!btn || btn.disabled) return;
+    state.creator.printOrientation = btn.dataset.orient;
+    rebuildCreatorRing(true);
+  });
+
+  els.includeSprue.addEventListener('change', () => {
+    state.creator.includeSprue = els.includeSprue.checked;
+    // Automatically stand full ring upright on the flat sprue base when adding a sprue
+    if (state.creator.patternMode === 'full') {
+      state.creator.printOrientation = state.creator.includeSprue ? 'upright' : 'flat';
+    }
+    rebuildCreatorRing(true);
+  });
+
+  els.creatorSprueStyle.addEventListener('change', () => {
+    state.creator.sprueStyle = els.creatorSprueStyle.value;
+    rebuildCreatorRing(false);
+  });
+
+  els.includeVents.addEventListener('change', () => {
+    state.creator.includeVents = els.includeVents.checked;
+    rebuildCreatorRing(false);
+  });
+
+  els.sprueDiam.addEventListener('input', () => {
+    state.creator.sprueDiameterMm = parseFloat(els.sprueDiam.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.sprueLen.addEventListener('input', () => {
+    state.creator.sprueLengthMm = parseFloat(els.sprueLen.value);
+    rebuildCreatorRing(false);
+  });
+
+  // Export & Send to Viewer
+  els.headerExportBtn.addEventListener('click', exportActiveStl);
+  els.creatorExportBtn.addEventListener('click', exportActiveStl);
+  els.viewerExportBtn.addEventListener('click', exportActiveStl);
+
+  const sendCurrentPatternToViewer = () => {
+    if (!creatorGeometry) return;
+    const filename = buildExportFilename();
+    const buf = exportGeometryToBinaryStl(creatorGeometry, { scale: 1.0 });
+    addStlBuffer(filename, buf, buf.byteLength);
+    setMode('viewer');
+  };
+  els.sendToViewerBtn.addEventListener('click', sendCurrentPatternToViewer);
+  els.loadPatternIntoViewer.addEventListener('click', sendCurrentPatternToViewer);
+
+  // Viewer Inspection Tools
+  els.caliperToggleBtn.addEventListener('click', () => {
+    setCaliperActive(!state.viewer.caliperActive);
+  });
+  els.caliperClearBtn.addEventListener('click', clearCaliper);
+
+  els.clipAxisGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-axis]');
+    if (!btn) return;
+    state.viewer.clipAxis = btn.dataset.axis;
+    for (const b of els.clipAxisGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    els.clipSliderWrap.classList.toggle('hidden', state.viewer.clipAxis === 'off');
+    updateClippingPlane();
+  });
+
+  els.clipSlider.addEventListener('input', () => {
+    const v = parseFloat(els.clipSlider.value);
+    state.viewer.clipFraction = v / 100;
+    els.clipVal.textContent = `${v.toFixed(0)}%`;
+    updateClippingPlane();
+  });
+
+  // Viewer Scale Controls
+  els.scaleModeGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-smode]');
+    if (!btn) return;
+    state.viewer.scaleMode = btn.dataset.smode;
+    for (const b of els.scaleModeGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    const isPct = state.viewer.scaleMode === 'percent';
+    els.scalePercentPanel.classList.toggle('hidden', !isPct);
+    els.scaleRingsizePanel.classList.toggle('hidden', isPct);
+    if (!isPct) {
+      recomputeRingSizeScale();
+    }
+  });
+
+  els.viewerScaleSlider.addEventListener('input', () => {
+    state.viewer.scaleFactor = parseFloat(els.viewerScaleSlider.value) / 100;
+    updateViewerScaleReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  document.querySelectorAll('[data-quick-scale]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pct = parseFloat(btn.dataset.quickScale);
+      els.viewerScaleSlider.value = String(pct);
+      state.viewer.scaleFactor = pct / 100;
+      updateViewerScaleReadouts();
+      if (state.mode === 'viewer') updateDisplayMesh(false);
+    });
+  });
+
+  els.useCaliperBtn.addEventListener('click', () => {
+    if (state.viewer.lastCaliperMm) {
+      els.measuredInnerMm.value = state.viewer.lastCaliperMm.toFixed(2);
+      recomputeRingSizeScale();
+    }
+  });
+
+  els.measuredInnerMm.addEventListener('input', recomputeRingSizeScale);
+  els.targetUsResize.addEventListener('input', () => {
+    state.viewer.targetUsSize = parseFloat(els.targetUsResize.value);
+    recomputeRingSizeScale();
+  });
+  els.resizeShrinkPct.addEventListener('input', () => {
+    state.viewer.resizeShrinkPct = parseFloat(els.resizeShrinkPct.value);
+    recomputeRingSizeScale();
+  });
+
+  // Viewer Attached Sprue & Vents
+  const updateViewerSprueReadouts = () => {
+    els.viewerSprueOptions.classList.toggle('hidden', !state.viewer.includeSprue);
+    els.viewerSprueDesc.textContent = SPRUE_STYLE_NOTES[state.viewer.sprueStyle] || '';
+    els.viewerSprueDiamVal.textContent = `${state.viewer.sprueDiameterMm.toFixed(2)} mm`;
+    els.viewerSprueLenVal.textContent = `${state.viewer.sprueLengthMm.toFixed(0)} mm`;
+    els.viewerSprueEmbedVal.textContent = `${state.viewer.sprueEmbedMm.toFixed(1)} mm`;
+  };
+  updateViewerSprueReadouts();
+
+  els.viewerIncludeSprue.addEventListener('change', () => {
+    state.viewer.includeSprue = els.viewerIncludeSprue.checked;
+    updateViewerSprueReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(true);
+  });
+
+  els.viewerSprueStyle.addEventListener('change', () => {
+    state.viewer.sprueStyle = els.viewerSprueStyle.value;
+    updateViewerSprueReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.viewerSprueSideGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-side]');
+    if (!btn) return;
+    state.viewer.sprueSide = btn.dataset.side;
+    for (const b of els.viewerSprueSideGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    if (state.mode === 'viewer') updateDisplayMesh(true);
+  });
+
+  els.viewerSprueDiam.addEventListener('input', () => {
+    state.viewer.sprueDiameterMm = parseFloat(els.viewerSprueDiam.value);
+    updateViewerSprueReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.viewerSprueLen.addEventListener('input', () => {
+    state.viewer.sprueLengthMm = parseFloat(els.viewerSprueLen.value);
+    updateViewerSprueReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.viewerSprueEmbed.addEventListener('input', () => {
+    state.viewer.sprueEmbedMm = parseFloat(els.viewerSprueEmbed.value);
+    updateViewerSprueReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.viewerStandOnSprue.addEventListener('change', () => {
+    state.viewer.standOnSprueBase = els.viewerStandOnSprue.checked;
+    if (state.mode === 'viewer') updateDisplayMesh(true);
+  });
+
+  els.viewerIncludeVents.addEventListener('change', () => {
+    state.viewer.includeVents = els.viewerIncludeVents.checked;
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  // Bottom Viewport Toolbar
+  els.materialGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mat]');
+    if (!btn) return;
+    state.viewport.materialPreset = btn.dataset.mat;
+    for (const b of els.materialGroup.querySelectorAll('.tb-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    const isDraft = state.viewport.materialPreset === 'draft';
+    els.draftLegend.classList.toggle('hidden', !isDraft);
+    updateDisplayMesh(false);
+  });
+
+  els.pullAxisGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pull]');
+    if (!btn) return;
+    state.viewport.pullAxis = btn.dataset.pull;
+    for (const b of els.pullAxisGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    const { geometry, scale } = getActiveGeometryAndScale();
+    if (geometry) updatePartingAndDraftUniforms(geometry, scale);
+  });
+
+  els.toggleWireframe.addEventListener('click', () => {
+    state.viewport.wireframe = !state.viewport.wireframe;
+    els.toggleWireframe.classList.toggle('active', state.viewport.wireframe);
+    updateDisplayMesh(false);
+  });
+
+  els.toggleParting.addEventListener('click', () => {
+    state.viewport.showPartingPlane = !state.viewport.showPartingPlane;
+    els.toggleParting.classList.toggle('active', state.viewport.showPartingPlane);
+    partingPlaneMesh.visible = state.viewport.showPartingPlane;
+  });
+
+  els.toggleGrid.addEventListener('click', () => {
+    state.viewport.showGrid = !state.viewport.showGrid;
+    els.toggleGrid.classList.toggle('active', state.viewport.showGrid);
+    gridGroup.visible = state.viewport.showGrid;
+  });
+
+  els.cameraGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cam]');
+    if (!btn) return;
+    fitCameraToActiveMesh(btn.dataset.cam);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Load any CLI-preloaded STL files from server.mjs (if present)
+// ---------------------------------------------------------------------------
+async function checkPreloadedFiles() {
+  try {
+    const res = await fetch('/api/preloaded');
+    if (!res.ok) return;
+    const list = await res.json();
+    if (!Array.isArray(list) || list.length === 0) return;
+
+    for (const entry of list) {
+      const fileRes = await fetch(`/api/preloaded/${entry.index}`);
+      if (!fileRes.ok) continue;
+      const buf = await fileRes.arrayBuffer();
+      addStlBuffer(entry.name, buf, buf.byteLength);
+    }
+    if (state.viewer.files.length > 0) {
+      setMode('viewer');
+    }
+  } catch {
+    // Running without CLI preloaded files (e.g., plain static hosting)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Resize & Render Loop
+// ---------------------------------------------------------------------------
+function resizeViewport() {
+  const w = els.viewport.clientWidth;
+  const h = els.viewport.clientHeight;
+  if (w === 0 || h === 0) return;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+
+const resizeObserver = new ResizeObserver(resizeViewport);
+resizeObserver.observe(els.viewport);
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// Boot
+initUi();
+updateViewerScaleReadouts();
+rebuildCreatorRing(true);
+resizeViewport();
+animate();
+checkPreloadedFiles();
