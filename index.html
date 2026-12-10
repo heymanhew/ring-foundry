@@ -301,16 +301,97 @@
 
             <section class="card" id="viewer-scale-card">
               <div class="card-head">
-                <h2>Resize &amp; Export STL</h2>
-                <span id="viewer-scale-pill" class="val-pill">100.0%</span>
+                <h2>Adjust &amp; Export STL</h2>
+                <button type="button" id="viewer-reset-adj-btn" class="btn btn-mini btn-ghost" title="Reset all STL adjustments to original">
+                  Reset
+                </button>
               </div>
 
               <div class="seg-group full" id="scale-mode-group">
-                <button type="button" class="seg-btn active" data-smode="percent">Scale %</button>
-                <button type="button" class="seg-btn" data-smode="ringsize">By Ring Size</button>
+                <button type="button" class="seg-btn active" data-smode="deform">Ring Sliders</button>
+                <button type="button" class="seg-btn" data-smode="percent">Uniform Scale</button>
               </div>
 
-              <div id="scale-percent-panel" class="mt-8">
+              <!-- RING-AWARE CYLINDRICAL DEFORMERS -->
+              <div id="scale-deform-panel" class="mt-8">
+                <div class="bore-banner" id="bore-info-banner">
+                  <div class="control-row">
+                    <span>Detected Bore</span>
+                    <strong id="bore-detected-val" class="mono">—</strong>
+                  </div>
+                  <div class="control-row mt-6">
+                    <label>Bore Axis</label>
+                    <div class="seg-group" id="bore-axis-group">
+                      <button type="button" class="seg-btn active" data-baxis="auto">Auto</button>
+                      <button type="button" class="seg-btn" data-baxis="z">Z</button>
+                      <button type="button" class="seg-btn" data-baxis="y">Y</button>
+                      <button type="button" class="seg-btn" data-baxis="x">X</button>
+                    </div>
+                  </div>
+                  <label class="check-row mt-6">
+                    <input id="show-bore-guide" type="checkbox" checked />
+                    <span>Show Bore Alignment Ring</span>
+                  </label>
+                </div>
+
+                <div class="control-row mt-10">
+                  <label for="deform-us-size">Target US Ring Size</label>
+                  <span id="deform-us-val" class="val-pill accent">Original</span>
+                </div>
+                <input id="deform-us-size" type="range" min="3" max="15" step="0.25" value="9" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-shrink-pct">Shrinkage Compensation</label>
+                  <span id="deform-shrink-val" class="mono">0.0%</span>
+                </div>
+                <input id="deform-shrink-pct" type="range" min="0" max="4" step="0.1" value="0" />
+                <div class="quick-btns mt-4">
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="0">0%</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="1.8">+1.8% Silver</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="2.0">+2.0% Bronze</button>
+                </div>
+
+                <div class="control-row mt-10">
+                  <label for="deform-width-pct">Band Width</label>
+                  <span id="deform-width-val" class="mono">100%</span>
+                </div>
+                <input id="deform-width-pct" type="range" min="60" max="160" step="1" value="100" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-wall-mm">Wall Thickness Boost</label>
+                  <span id="deform-wall-val" class="mono">0.00 mm</span>
+                </div>
+                <input id="deform-wall-mm" type="range" min="-0.6" max="2.0" step="0.05" value="0" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-taper-pct">Bottom Shank Taper</label>
+                  <span id="deform-taper-val" class="mono">0%</span>
+                </div>
+                <input id="deform-taper-pct" type="range" min="0" max="50" step="1" value="0" />
+                <label class="inline-toggle mt-4">
+                  <input id="deform-flip-top" type="checkbox" />
+                  <span>Flip Top / Bottom Taper</span>
+                </label>
+
+                <div class="control-row mt-8">
+                  <label for="deform-comfort-mm">Comfort Fit (Inner Bevel)</label>
+                  <span id="deform-comfort-val" class="mono">0.00 mm</span>
+                </div>
+                <input id="deform-comfort-mm" type="range" min="0" max="0.8" step="0.05" value="0" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-draft-deg">Sand Draft Taper</label>
+                  <span id="deform-draft-val" class="mono">0.0°</span>
+                </div>
+                <input id="deform-draft-deg" type="range" min="0" max="8" step="0.5" value="0" />
+
+                <p class="hint-text mt-8">
+                  Ring Sliders adjust finger size, wall thickness, width, taper &amp; draft independently while preserving detail. (On rings with round stone seats/prongs, non-uniform changes may slightly ovalize round seats.)
+                </p>
+              </div>
+
+              <!-- UNIFORM SCALE -->
+              <div id="scale-percent-panel" class="hidden mt-8">
                 <div class="control-row">
                   <label for="viewer-scale-slider">Uniform Scale</label>
                   <span id="viewer-scale-val" class="mono">100.0%</span>
@@ -321,33 +402,10 @@
                   <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="101.8">+1.8% Silver</button>
                   <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="102.0">+2.0% Bronze</button>
                 </div>
+                <p class="hint-text mt-8">
+                  Uniform Scale resizes every dimension proportionally (useful for charms, pendants, or pure shrinkage scaling).
+                </p>
               </div>
-
-              <div id="scale-ringsize-panel" class="hidden mt-8">
-                <div class="control-row">
-                  <label for="measured-inner-mm">Current Inner Ø (mm)</label>
-                  <button type="button" id="use-caliper-btn" class="btn btn-mini btn-ghost" disabled>
-                    Use Caliper
-                  </button>
-                </div>
-                <input id="measured-inner-mm" type="number" min="10" max="30" step="0.05" value="18.14" class="num-input full-w mt-4" />
-
-                <div class="control-row mt-8">
-                  <label for="target-us-resize">Target US Size</label>
-                  <span id="target-us-resize-val" class="mono">US 9 (18.95 mm)</span>
-                </div>
-                <input id="target-us-resize" type="range" min="3" max="15" step="0.25" value="9" />
-
-                <div class="control-row mt-8">
-                  <label for="resize-shrink-pct">Shrinkage Compensation</label>
-                  <span id="resize-shrink-val" class="mono">1.8%</span>
-                </div>
-                <input id="resize-shrink-pct" type="range" min="0" max="4" step="0.1" value="1.8" />
-              </div>
-
-              <p class="hint-text mt-8">
-                Note: Scaling an existing STL uniformly scales band width &amp; wall thickness proportionally too. Use Ring Pattern Creator when you want constant thickness across sizes.
-              </p>
 
               <div class="sub-card mt-10">
                 <label class="check-row">

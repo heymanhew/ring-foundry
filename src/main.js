@@ -18,6 +18,7 @@ import {
   mergeGeometries,
   getSprueBaseQuaternion,
 } from './ringGeometry.js';
+import { detectRingBore, deformRingGeometry } from './ringDeformer.js';
 import {
   parseStlArrayBuffer,
   analyzeGeometry,
@@ -76,13 +77,23 @@ const state = {
 
   // STL Viewer files & tools
   viewer: {
-    files: [], // { id, name, geometry, sizeBytes }
+    files: [], // { id, name, geometry, sizeBytes, boreInfo }
     activeFileId: null,
-    scaleMode: 'percent', // 'percent' | 'ringsize'
+    scaleMode: 'deform', // 'deform' | 'percent'
     scaleFactor: 1.0,
-    measuredInnerMm: 18.14,
-    targetUsSize: 9.0,
-    resizeShrinkPct: 1.8,
+    deform: {
+      forcedBoreAxis: 'auto', // 'auto' | 'z' | 'y' | 'x'
+      showBoreGuide: true,
+      sizeTouched: false,
+      targetUsSize: 9.0,
+      shrinkPct: 0.0,
+      widthScalePct: 100,
+      wallDeltaMm: 0.0,
+      bottomTaperPct: 0,
+      flipTopBottom: false,
+      comfortFitMm: 0.0,
+      draftDeg: 0.0,
+    },
     includeSprue: false,
     sprueStyle: 'bell',
     sprueSide: '-y',
@@ -192,18 +203,30 @@ const els = {
   clipSliderWrap: $('clip-slider-wrap'),
   clipSlider: $('clip-slider'),
   clipVal: $('clip-val'),
-  viewerScalePill: $('viewer-scale-pill'),
+  viewerResetAdjBtn: $('viewer-reset-adj-btn'),
   scaleModeGroup: $('scale-mode-group'),
+  scaleDeformPanel: $('scale-deform-panel'),
   scalePercentPanel: $('scale-percent-panel'),
-  scaleRingsizePanel: $('scale-ringsize-panel'),
+  boreDetectedVal: $('bore-detected-val'),
+  boreAxisGroup: $('bore-axis-group'),
+  showBoreGuide: $('show-bore-guide'),
+  deformUsSize: $('deform-us-size'),
+  deformUsVal: $('deform-us-val'),
+  deformShrinkPct: $('deform-shrink-pct'),
+  deformShrinkVal: $('deform-shrink-val'),
+  deformWidthPct: $('deform-width-pct'),
+  deformWidthVal: $('deform-width-val'),
+  deformWallMm: $('deform-wall-mm'),
+  deformWallVal: $('deform-wall-val'),
+  deformTaperPct: $('deform-taper-pct'),
+  deformTaperVal: $('deform-taper-val'),
+  deformFlipTop: $('deform-flip-top'),
+  deformComfortMm: $('deform-comfort-mm'),
+  deformComfortVal: $('deform-comfort-val'),
+  deformDraftDeg: $('deform-draft-deg'),
+  deformDraftVal: $('deform-draft-val'),
   viewerScaleSlider: $('viewer-scale-slider'),
   viewerScaleVal: $('viewer-scale-val'),
-  measuredInnerMm: $('measured-inner-mm'),
-  useCaliperBtn: $('use-caliper-btn'),
-  targetUsResize: $('target-us-resize'),
-  targetUsResizeVal: $('target-us-resize-val'),
-  resizeShrinkPct: $('resize-shrink-pct'),
-  resizeShrinkVal: $('resize-shrink-val'),
   viewerIncludeSprue: $('viewer-include-sprue'),
   viewerSprueOptions: $('viewer-sprue-options'),
   viewerSprueStyle: $('viewer-sprue-style'),
@@ -359,9 +382,11 @@ const draftMaterial = createDraftAnalysisMaterial({
 
 // Active geometries & mesh
 let creatorGeometry = null;
+let viewerWorkingGeometry = null;
 let viewerSprueGeometry = null;
 let activeMesh = null;
 let viewerSprueMesh = null;
+let boreGuideLine = null;
 let wireframeOverlay = null;
 
 const sprueAccentMaterial = new THREE.MeshStandardMaterial({
@@ -381,12 +406,50 @@ function getActiveMaterial() {
   return mat;
 }
 
+function getActiveViewerFile() {
+  return state.viewer.files.find((x) => x.id === state.viewer.activeFileId) || null;
+}
+
+function getEffectiveTargetInnerDiamMm(boreInfo) {
+  const d = state.viewer.deform;
+  if (!d.sizeTouched && d.shrinkPct === 0) {
+    return boreInfo.innerDiameterMm;
+  }
+  const baseDiam = d.sizeTouched ? usSizeToDiameterMm(d.targetUsSize) : boreInfo.innerDiameterMm;
+  return baseDiam * (1 + d.shrinkPct / 100);
+}
+
+function rebuildViewerWorkingGeometry() {
+  if (viewerWorkingGeometry) {
+    viewerWorkingGeometry.dispose();
+    viewerWorkingGeometry = null;
+  }
+  const f = getActiveViewerFile();
+  if (!f || state.viewer.scaleMode !== 'deform') return;
+
+  const d = state.viewer.deform;
+  const targetInnerDiamMm = getEffectiveTargetInnerDiamMm(f.boreInfo);
+  viewerWorkingGeometry = deformRingGeometry(f.geometry, f.boreInfo, {
+    targetInnerDiamMm,
+    widthScalePct: d.widthScalePct,
+    wallDeltaMm: d.wallDeltaMm,
+    bottomTaperPct: d.bottomTaperPct,
+    comfortFitMm: d.comfortFitMm,
+    draftDeg: d.draftDeg,
+    flipTopBottom: d.flipTopBottom,
+  });
+}
+
 function getActiveGeometryAndScale() {
   if (state.mode === 'creator') {
     return { geometry: creatorGeometry, scale: 1.0 };
   }
-  const f = state.viewer.files.find((x) => x.id === state.viewer.activeFileId);
+  const f = getActiveViewerFile();
   if (!f) return { geometry: null, scale: 1.0 };
+  if (state.viewer.scaleMode === 'deform') {
+    if (!viewerWorkingGeometry) rebuildViewerWorkingGeometry();
+    return { geometry: viewerWorkingGeometry || f.geometry, scale: 1.0 };
+  }
   return { geometry: f.geometry, scale: state.viewer.scaleFactor };
 }
 
@@ -408,6 +471,12 @@ function updateDisplayMesh(fitCamera = false) {
     wireframeOverlay.geometry.dispose();
     wireframeOverlay.material.dispose();
     wireframeOverlay = null;
+  }
+  if (boreGuideLine) {
+    modelGroup.remove(boreGuideLine);
+    boreGuideLine.geometry.dispose();
+    boreGuideLine.material.dispose();
+    boreGuideLine = null;
   }
 
   modelGroup.position.set(0, 0, 0);
@@ -473,6 +542,37 @@ function updateDisplayMesh(fitCamera = false) {
     wireframeOverlay = new THREE.Mesh(geometry.clone(), wireMat);
     wireframeOverlay.scale.setScalar(scale * 1.001);
     modelGroup.add(wireframeOverlay);
+  }
+
+  // Bore Alignment Ring overlay in Viewer Ring-Sliders mode
+  if (state.mode === 'viewer' && state.viewer.scaleMode === 'deform' && state.viewer.deform.showBoreGuide) {
+    const f = getActiveViewerFile();
+    if (f?.boreInfo) {
+      const center = geometry.userData.boreCenter || f.boreInfo.center;
+      const radius = geometry.userData.boreRadius || f.boreInfo.innerRadiusMm;
+      const { uVec, vVec } = f.boreInfo.basis;
+      const pts = [];
+      const segs = 72;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(
+          center
+            .clone()
+            .addScaledVector(uVec, Math.cos(a) * radius)
+            .addScaledVector(vVec, Math.sin(a) * radius)
+        );
+      }
+      const guideGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const guideMat = new THREE.LineBasicMaterial({
+        color: f.boreInfo.detected ? 0x34c77b : 0xf0ad38,
+        transparent: true,
+        opacity: 0.85,
+        depthTest: false,
+      });
+      boreGuideLine = new THREE.LineLoop(guideGeo, guideMat);
+      boreGuideLine.renderOrder = 950;
+      modelGroup.add(boreGuideLine);
+    }
   }
 
   updatePartingAndDraftUniforms(geometry, scale);
@@ -741,17 +841,18 @@ async function loadStlFiles(fileList) {
 
 function addStlBuffer(name, arrayBuffer, sizeBytes = arrayBuffer.byteLength) {
   const geometry = parseStlArrayBuffer(arrayBuffer);
+  const boreInfo = detectRingBore(geometry, 'auto');
   const id = `stl-${nextFileId++}`;
-  state.viewer.files.push({ id, name, geometry, sizeBytes });
+  state.viewer.files.push({ id, name, geometry, sizeBytes, boreInfo });
   state.viewer.activeFileId = id;
-  resetViewerScale();
+  resetViewerAdjustments();
   clearCaliper();
   renderFileList();
 }
 
 function selectViewerFile(id) {
   state.viewer.activeFileId = id;
-  resetViewerScale();
+  resetViewerAdjustments();
   clearCaliper();
   renderFileList();
   if (state.mode === 'viewer') {
@@ -767,7 +868,7 @@ function removeViewerFile(id) {
 
   if (state.viewer.activeFileId === id) {
     state.viewer.activeFileId = state.viewer.files[0]?.id || null;
-    resetViewerScale();
+    resetViewerAdjustments();
     clearCaliper();
   }
   renderFileList();
@@ -818,28 +919,85 @@ function renderFileList() {
   }
 }
 
-function resetViewerScale() {
+function resetViewerAdjustments() {
   state.viewer.scaleFactor = 1.0;
   els.viewerScaleSlider.value = '100';
-  updateViewerScaleReadouts();
+
+  const f = getActiveViewerFile();
+  const d = state.viewer.deform;
+  d.forcedBoreAxis = 'auto';
+  d.sizeTouched = false;
+  d.shrinkPct = 0.0;
+  d.widthScalePct = 100;
+  d.wallDeltaMm = 0.0;
+  d.bottomTaperPct = 0;
+  d.flipTopBottom = false;
+  d.comfortFitMm = 0.0;
+  d.draftDeg = 0.0;
+
+  if (f) {
+    f.boreInfo = detectRingBore(f.geometry, 'auto');
+    const approxUs = clampUsSize(diameterMmToUsSize(f.boreInfo.innerDiameterMm));
+    d.targetUsSize = approxUs;
+    els.deformUsSize.value = String(approxUs);
+  }
+
+  for (const b of els.boreAxisGroup.querySelectorAll('.seg-btn')) {
+    b.classList.toggle('active', b.dataset.baxis === 'auto');
+  }
+  els.deformShrinkPct.value = '0';
+  els.deformWidthPct.value = '100';
+  els.deformWallMm.value = '0';
+  els.deformTaperPct.value = '0';
+  els.deformFlipTop.checked = false;
+  els.deformComfortMm.value = '0';
+  els.deformDraftDeg.value = '0';
+
+  rebuildViewerWorkingGeometry();
+  updateViewerAdjustReadouts();
 }
 
-function recomputeRingSizeScale() {
-  const curMm = Math.max(5, Number(els.measuredInnerMm.value) || 18.14);
-  const targetMm = usSizeToDiameterMm(state.viewer.targetUsSize);
-  const targetWithShrink = targetMm * (1 + state.viewer.resizeShrinkPct / 100);
-  state.viewer.scaleFactor = targetWithShrink / curMm;
-  updateViewerScaleReadouts();
-  if (state.mode === 'viewer') updateDisplayMesh(false);
+function clampUsSize(us) {
+  const snapped = Math.round(us * 4) / 4;
+  return Math.max(3, Math.min(15, snapped));
 }
 
-function updateViewerScaleReadouts() {
+function updateViewerAdjustReadouts() {
   const pct = state.viewer.scaleFactor * 100;
-  els.viewerScalePill.textContent = `${pct.toFixed(1)}%`;
   els.viewerScaleVal.textContent = `${pct.toFixed(1)}%`;
-  const tMm = usSizeToDiameterMm(state.viewer.targetUsSize);
-  els.targetUsResizeVal.textContent = `US ${formatUsSize(state.viewer.targetUsSize)} (${tMm.toFixed(2)} mm)`;
-  els.resizeShrinkVal.textContent = `${state.viewer.resizeShrinkPct.toFixed(1)}%`;
+
+  const f = getActiveViewerFile();
+  const d = state.viewer.deform;
+
+  if (!f) {
+    els.boreDetectedVal.textContent = '—';
+    els.deformUsVal.textContent = '—';
+  } else {
+    const bi = f.boreInfo;
+    const approxUs = diameterMmToUsSize(bi.innerDiameterMm);
+    const axisLabel = bi.boreAxis.toUpperCase();
+    els.boreDetectedVal.textContent = bi.detected
+      ? `Ø ${bi.innerDiameterMm.toFixed(2)} mm · US ${formatUsSize(approxUs)} (${axisLabel})`
+      : `No bore found (${axisLabel} fallback)`;
+    els.boreDetectedVal.style.color = bi.detected ? 'var(--good)' : 'var(--warn)';
+
+    const effDiam = getEffectiveTargetInnerDiamMm(bi);
+    if (!d.sizeTouched && d.shrinkPct === 0) {
+      els.deformUsVal.textContent = `Original (${bi.innerDiameterMm.toFixed(2)} mm)`;
+    } else if (d.sizeTouched) {
+      els.deformUsVal.textContent = `US ${formatUsSize(d.targetUsSize)} → Ø ${effDiam.toFixed(2)} mm`;
+    } else {
+      els.deformUsVal.textContent = `Ø ${effDiam.toFixed(2)} mm (+${d.shrinkPct.toFixed(1)}%)`;
+    }
+  }
+
+  els.deformShrinkVal.textContent = `${d.shrinkPct.toFixed(1)}%`;
+  els.deformWidthVal.textContent = `${d.widthScalePct.toFixed(0)}%`;
+  const wallPrefix = d.wallDeltaMm > 0 ? '+' : '';
+  els.deformWallVal.textContent = `${wallPrefix}${d.wallDeltaMm.toFixed(2)} mm`;
+  els.deformTaperVal.textContent = `${d.bottomTaperPct.toFixed(0)}%`;
+  els.deformComfortVal.textContent = `${d.comfortFitMm.toFixed(2)} mm`;
+  els.deformDraftVal.textContent = `${d.draftDeg.toFixed(1)}°`;
 }
 
 // ---------------------------------------------------------------------------
@@ -867,7 +1025,6 @@ function clearCaliper() {
     child.material?.dispose();
   }
   els.caliperResult.classList.add('hidden');
-  els.useCaliperBtn.disabled = true;
 }
 
 function addCaliperPoint(worldPoint) {
@@ -902,7 +1059,6 @@ function addCaliperPoint(worldPoint) {
       els.caliperUsSize.textContent = 'n/a';
     }
     els.caliperResult.classList.remove('hidden');
-    els.useCaliperBtn.disabled = false;
   }
 }
 
@@ -1098,7 +1254,7 @@ function setMode(mode) {
   }
   clearCaliper();
 
-  els.headerExportBtn.textContent = isCreator ? 'Export Pattern STL' : 'Export Scaled STL';
+  els.headerExportBtn.textContent = isCreator ? 'Export Pattern STL' : 'Export STL';
   els.headerExportBtn.disabled = !isCreator && !state.viewer.activeFileId;
 
   updateDisplayMesh(true);
@@ -1116,13 +1272,24 @@ function exportActiveStl() {
     });
     triggerBinaryDownload(buf, filename);
   } else {
-    const f = state.viewer.files.find((x) => x.id === state.viewer.activeFileId);
+    const f = getActiveViewerFile();
     const baseName = (f?.name || 'model.stl').replace(/\.stl$/i, '');
-    const pctTag = Math.abs(scale - 1) > 0.0005 ? `-scale${(scale * 100).toFixed(1)}pct` : '';
+    let modTag = '';
+    if (state.viewer.scaleMode === 'percent') {
+      if (Math.abs(scale - 1) > 0.0005) modTag += `-scale${(scale * 100).toFixed(1)}pct`;
+    } else {
+      const d = state.viewer.deform;
+      if (d.sizeTouched) modTag += `-US${d.targetUsSize}`;
+      if (d.shrinkPct > 0) modTag += `-shrink${d.shrinkPct.toFixed(1)}pct`;
+      if (d.widthScalePct !== 100) modTag += `-w${d.widthScalePct}pct`;
+      if (Math.abs(d.wallDeltaMm) > 0.01) modTag += `-wall${d.wallDeltaMm > 0 ? '+' : ''}${d.wallDeltaMm.toFixed(2)}`;
+      if (d.bottomTaperPct > 0) modTag += `-taper${d.bottomTaperPct}pct`;
+      if (d.draftDeg > 0) modTag += `-draft${d.draftDeg}deg`;
+    }
     const sprueTag = state.viewer.includeSprue
       ? `-sprue-${state.viewer.sprueStyle}${state.viewer.includeVents ? '-vents' : ''}`
       : '';
-    const filename = `${baseName}${pctTag}${sprueTag}.stl`;
+    const filename = `${baseName}${modTag}${sprueTag}.stl`;
 
     if (state.viewer.includeSprue && viewerSprueGeometry) {
       const scaledClone = geometry.clone();
@@ -1138,7 +1305,7 @@ function exportActiveStl() {
 
       const buf = exportGeometryToBinaryStl(combined, {
         scale: 1.0,
-        headerText: `Ring Foundry Studio | Scaled ${(scale * 100).toFixed(2)}% + Sprue`,
+        headerText: `Ring Foundry Studio | ${filename}`,
       });
       scaledClone.dispose();
       combined.dispose();
@@ -1146,7 +1313,7 @@ function exportActiveStl() {
     } else {
       const buf = exportGeometryToBinaryStl(geometry, {
         scale,
-        headerText: `Ring Foundry Studio | Scaled ${(scale * 100).toFixed(2)}%`,
+        headerText: `Ring Foundry Studio | ${filename}`,
       });
       triggerBinaryDownload(buf, filename);
     }
@@ -1430,7 +1597,18 @@ function initUi() {
     updateClippingPlane();
   });
 
-  // Viewer Scale Controls
+  // Viewer Ring-Aware Adjustment & Uniform Scale Controls
+  const applyViewerDeformUpdate = () => {
+    rebuildViewerWorkingGeometry();
+    updateViewerAdjustReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  };
+
+  els.viewerResetAdjBtn.addEventListener('click', () => {
+    resetViewerAdjustments();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
   els.scaleModeGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-smode]');
     if (!btn) return;
@@ -1438,17 +1616,93 @@ function initUi() {
     for (const b of els.scaleModeGroup.querySelectorAll('.seg-btn')) {
       b.classList.toggle('active', b === btn);
     }
-    const isPct = state.viewer.scaleMode === 'percent';
-    els.scalePercentPanel.classList.toggle('hidden', !isPct);
-    els.scaleRingsizePanel.classList.toggle('hidden', isPct);
-    if (!isPct) {
-      recomputeRingSizeScale();
+    const isDeform = state.viewer.scaleMode === 'deform';
+    els.scaleDeformPanel.classList.toggle('hidden', !isDeform);
+    els.scalePercentPanel.classList.toggle('hidden', isDeform);
+    if (isDeform) {
+      rebuildViewerWorkingGeometry();
     }
+    updateViewerAdjustReadouts();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.boreAxisGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-baxis]');
+    if (!btn) return;
+    state.viewer.deform.forcedBoreAxis = btn.dataset.baxis;
+    for (const b of els.boreAxisGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    const f = getActiveViewerFile();
+    if (f) {
+      f.boreInfo = detectRingBore(f.geometry, state.viewer.deform.forcedBoreAxis);
+      if (!state.viewer.deform.sizeTouched) {
+        const approxUs = clampUsSize(diameterMmToUsSize(f.boreInfo.innerDiameterMm));
+        state.viewer.deform.targetUsSize = approxUs;
+        els.deformUsSize.value = String(approxUs);
+      }
+      applyViewerDeformUpdate();
+    }
+  });
+
+  els.showBoreGuide.addEventListener('change', () => {
+    state.viewer.deform.showBoreGuide = els.showBoreGuide.checked;
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
+  els.deformUsSize.addEventListener('input', () => {
+    state.viewer.deform.sizeTouched = true;
+    state.viewer.deform.targetUsSize = parseFloat(els.deformUsSize.value);
+    applyViewerDeformUpdate();
+  });
+
+  els.deformShrinkPct.addEventListener('input', () => {
+    state.viewer.deform.shrinkPct = parseFloat(els.deformShrinkPct.value);
+    applyViewerDeformUpdate();
+  });
+
+  document.querySelectorAll('[data-deform-shrink]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pct = parseFloat(btn.dataset.deformShrink);
+      els.deformShrinkPct.value = String(pct);
+      state.viewer.deform.shrinkPct = pct;
+      applyViewerDeformUpdate();
+    });
+  });
+
+  els.deformWidthPct.addEventListener('input', () => {
+    state.viewer.deform.widthScalePct = parseFloat(els.deformWidthPct.value);
+    applyViewerDeformUpdate();
+  });
+
+  els.deformWallMm.addEventListener('input', () => {
+    state.viewer.deform.wallDeltaMm = parseFloat(els.deformWallMm.value);
+    applyViewerDeformUpdate();
+  });
+
+  els.deformTaperPct.addEventListener('input', () => {
+    state.viewer.deform.bottomTaperPct = parseFloat(els.deformTaperPct.value);
+    applyViewerDeformUpdate();
+  });
+
+  els.deformFlipTop.addEventListener('change', () => {
+    state.viewer.deform.flipTopBottom = els.deformFlipTop.checked;
+    applyViewerDeformUpdate();
+  });
+
+  els.deformComfortMm.addEventListener('input', () => {
+    state.viewer.deform.comfortFitMm = parseFloat(els.deformComfortMm.value);
+    applyViewerDeformUpdate();
+  });
+
+  els.deformDraftDeg.addEventListener('input', () => {
+    state.viewer.deform.draftDeg = parseFloat(els.deformDraftDeg.value);
+    applyViewerDeformUpdate();
   });
 
   els.viewerScaleSlider.addEventListener('input', () => {
     state.viewer.scaleFactor = parseFloat(els.viewerScaleSlider.value) / 100;
-    updateViewerScaleReadouts();
+    updateViewerAdjustReadouts();
     if (state.mode === 'viewer') updateDisplayMesh(false);
   });
 
@@ -1457,26 +1711,9 @@ function initUi() {
       const pct = parseFloat(btn.dataset.quickScale);
       els.viewerScaleSlider.value = String(pct);
       state.viewer.scaleFactor = pct / 100;
-      updateViewerScaleReadouts();
+      updateViewerAdjustReadouts();
       if (state.mode === 'viewer') updateDisplayMesh(false);
     });
-  });
-
-  els.useCaliperBtn.addEventListener('click', () => {
-    if (state.viewer.lastCaliperMm) {
-      els.measuredInnerMm.value = state.viewer.lastCaliperMm.toFixed(2);
-      recomputeRingSizeScale();
-    }
-  });
-
-  els.measuredInnerMm.addEventListener('input', recomputeRingSizeScale);
-  els.targetUsResize.addEventListener('input', () => {
-    state.viewer.targetUsSize = parseFloat(els.targetUsResize.value);
-    recomputeRingSizeScale();
-  });
-  els.resizeShrinkPct.addEventListener('input', () => {
-    state.viewer.resizeShrinkPct = parseFloat(els.resizeShrinkPct.value);
-    recomputeRingSizeScale();
   });
 
   // Viewer Attached Sprue & Vents
@@ -1635,7 +1872,7 @@ function animate() {
 
 // Boot
 initUi();
-updateViewerScaleReadouts();
+updateViewerAdjustReadouts();
 rebuildCreatorRing(true);
 resizeViewport();
 animate();
