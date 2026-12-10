@@ -100,14 +100,6 @@ function buildProfileLoop({
       const baseWall = wallThickness * 0.34;
       const peakWall = wallThickness * 0.66;
       rOut = innerRadius + baseWall + peakWall * (1 - peakNorm) - dDraft * 0.25;
-    } else if (profile === 'concave') {
-      // Sculpted recessed/dished outer center channel with softly rounded outer rims
-      const scoopDepth = Math.min(wallThickness * 0.34, 0.95);
-      const rimPeak = smoothstep(0.0, 0.82, absS);
-      const scoop = (1 - Math.pow(rimPeak, 1.55)) * scoopDepth;
-      const rimEdge = smoothstep(0.82, 1.0, absS);
-      const rimDrop = bevel * 0.62 * (1 - Math.sqrt(Math.max(0, 1 - rimEdge * rimEdge)));
-      rOut = innerRadius + wallThickness - scoop - rimDrop - dDraft * 0.5;
     } else if (profile === 'cathedral') {
       // Sculpted high-shoulder cathedral arch cross-section (softly peaked crown)
       const dome = Math.sqrt(Math.max(0, 1 - absS * absS * 0.92));

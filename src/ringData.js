@@ -168,11 +168,6 @@ export const RING_PROFILES = [
     description: 'Peaked central ridge — natural draft angle for sand release.',
   },
   {
-    id: 'concave',
-    name: 'Concave (Scooped)',
-    description: 'Sculpted recessed center channel with softly raised outer rims.',
-  },
-  {
     id: 'tapered',
     name: 'Tapered Band',
     description: 'Refined band wider on top that tapers gracefully down to the palm shank.',

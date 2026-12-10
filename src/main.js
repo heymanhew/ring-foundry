@@ -26,6 +26,15 @@ import {
 } from './meshAnalysis.js';
 import { createDraftAnalysisMaterial } from './draftMaterial.js';
 
+const DEFAULT_DIMENSIONS = {
+  bandWidthMm: 5.5,
+  bottomTaperPct: 0,
+  wallThicknessMm: 2.2,
+  comfortFitMm: 0.4,
+  edgeRoundingMm: 0.45,
+  draftAngleDeg: 2.5,
+};
+
 const SPRUE_STYLE_NOTES = {
   bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
   cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
@@ -152,6 +161,7 @@ const els = {
   edgeRoundVal: $('edge-round-val'),
   draftAngle: $('draft-angle'),
   draftAngleVal: $('draft-angle-val'),
+  resetDimsBtn: $('reset-dims-btn'),
   patternModeGroup: $('pattern-mode-group'),
   splitModeHint: $('split-mode-hint'),
   orientationGroup: $('orientation-group'),
@@ -1321,6 +1331,17 @@ function initUi() {
 
   els.draftAngle.addEventListener('input', () => {
     state.creator.draftAngleDeg = parseFloat(els.draftAngle.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.resetDimsBtn.addEventListener('click', () => {
+    Object.assign(state.creator, DEFAULT_DIMENSIONS);
+    els.bandWidth.value = String(DEFAULT_DIMENSIONS.bandWidthMm);
+    els.bottomTaper.value = String(DEFAULT_DIMENSIONS.bottomTaperPct);
+    els.wallThick.value = String(DEFAULT_DIMENSIONS.wallThicknessMm);
+    els.comfortFit.value = String(DEFAULT_DIMENSIONS.comfortFitMm);
+    els.edgeRound.value = String(DEFAULT_DIMENSIONS.edgeRoundingMm);
+    els.draftAngle.value = String(DEFAULT_DIMENSIONS.draftAngleDeg);
     rebuildCreatorRing(false);
   });
 
