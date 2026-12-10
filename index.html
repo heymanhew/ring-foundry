@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
+    <script type="module" crossorigin src="./assets/index-DipHgCSh.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-k4XMPcOU.css">
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">◎</div>
+          <div>
+            <h1>Ring Foundry Studio</h1>
+            <p class="brand-sub">Sand-Casting Pattern Creator &amp; Linux STL Inspector</p>
+          </div>
+        </div>
+
+        <nav class="mode-tabs" role="tablist" aria-label="Workspace mode">
+          <button id="tab-creator" class="mode-tab active" role="tab" aria-selected="true">
+            Ring Creator
+          </button>
+          <button id="tab-pendant" class="mode-tab" role="tab" aria-selected="false">
+            Pendant Creator
+          </button>
+          <button id="tab-viewer" class="mode-tab" role="tab" aria-selected="false">
+            STL Viewer &amp; Inspector
+            <span id="loaded-count-badge" class="badge hidden">0</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <label class="btn btn-secondary file-btn" title="Open one or more .stl files from your computer">
+            <span>Open .STL</span>
+            <input id="global-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+          </label>
+          <button id="header-export-btn" class="btn btn-primary">Export STL</button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- Left Control Sidebar -->
+        <aside class="sidebar sidebar-left">
+          <!-- MODE 1: RING PATTERN CREATOR -->
+          <div id="panel-creator" class="panel-stack">
+            <section class="card">
+              <div class="card-head">
+                <h2>Ring Size</h2>
+                <label class="inline-toggle">
+                  <input id="custom-diam-toggle" type="checkbox" />
+                  <span>Custom mm</span>
+                </label>
+              </div>
+
+              <div id="us-size-controls">
+                <div class="control-row">
+                  <label for="us-size-slider">US Ring Size</label>
+                  <span id="us-size-readout" class="val-pill">US 9</span>
+                </div>
+                <input id="us-size-slider" type="range" min="3" max="15" step="0.25" value="9" />
+              </div>
+
+              <div id="custom-diam-controls" class="hidden">
+                <div class="control-row">
+                  <label for="custom-diam-input">Target Inner Diameter (mm)</label>
+                  <input id="custom-diam-input" type="number" min="12" max="28" step="0.05" value="18.95" class="num-input" />
+                </div>
+              </div>
+
+              <div class="size-strip" id="size-conversions">
+                <div><span>Inner Ø</span><strong id="conv-diam">18.95 mm</strong></div>
+                <div><span>EU / ISO</span><strong id="conv-eu">59.5</strong></div>
+                <div><span>UK / AU</span><strong id="conv-uk">R½</strong></div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Casting Shrinkage</h2>
+                <span id="printed-diam-badge" class="val-pill accent">Print Ø 19.29 mm</span>
+              </div>
+
+              <label class="field-label" for="alloy-preset">Metal Alloy Preset</label>
+              <select id="alloy-preset" class="select-input"></select>
+
+              <div class="control-row mt-8">
+                <label for="shrinkage-slider">Shrinkage Allowance</label>
+                <span id="shrinkage-readout" class="mono">1.8%</span>
+              </div>
+              <input id="shrinkage-slider" type="range" min="0" max="4" step="0.1" value="1.8" />
+              <p id="alloy-note" class="hint-text"></p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Band Profile</h2>
+              </div>
+              <div id="profile-grid" class="profile-grid"></div>
+              <p id="profile-desc" class="hint-text mt-6"></p>
+
+              <!-- Signet-only options -->
+              <div id="signet-options" class="sub-card hidden">
+                <label class="field-label">Signet Face Shape</label>
+                <div id="signet-shape-grid" class="shape-grid"></div>
+                <p id="signet-shape-desc" class="hint-text mt-4"></p>
+
+                <div class="control-row mt-8">
+                  <label for="signet-face-width">Face Width</label>
+                  <span id="signet-face-width-val" class="mono">12.0 mm</span>
+                </div>
+                <input id="signet-face-width" type="range" min="7" max="20" step="0.5" value="12" />
+
+                <div class="control-row mt-8">
+                  <label for="signet-top-thick">Top Table Thickness</label>
+                  <span id="signet-top-thick-val" class="mono">4.4 mm</span>
+                </div>
+                <input id="signet-top-thick" type="range" min="2.4" max="8.0" step="0.1" value="4.4" />
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Dimensions &amp; Sand Draft</h2>
+                <button type="button" id="reset-dims-btn" class="btn btn-mini btn-ghost" title="Reset dimensions &amp; draft to defaults">
+                  Reset
+                </button>
+              </div>
+
+              <div class="control-row">
+                <label for="band-width">Band Width (Top)</label>
+                <span id="band-width-val" class="mono">5.50 mm</span>
+              </div>
+              <input id="band-width" type="range" min="2.0" max="14.0" step="0.25" value="5.5" />
+
+              <div class="control-row mt-8">
+                <label for="bottom-taper">Bottom Shank Taper</label>
+                <span id="bottom-taper-val" class="mono">0% (5.50 mm)</span>
+              </div>
+              <input id="bottom-taper" type="range" min="0" max="55" step="1" value="0" />
+
+              <div class="control-row mt-8">
+                <label for="wall-thick">Wall Thickness</label>
+                <span id="wall-thick-val" class="mono">2.2 mm</span>
+              </div>
+              <input id="wall-thick" type="range" min="1.2" max="5.0" step="0.1" value="2.2" />
+              <p id="thin-wall-warn" class="warn-text hidden">
+                Below 1.5 mm — thin walls can freeze early in sand casting.
+              </p>
+
+              <div class="control-row mt-8">
+                <label for="comfort-fit">Comfort Fit (Inner Bevel)</label>
+                <span id="comfort-fit-val" class="mono">0.40 mm</span>
+              </div>
+              <input id="comfort-fit" type="range" min="0" max="1.0" step="0.05" value="0.4" />
+              <p class="hint-text">0.00 mm = flat inner bore; higher values dome the inside edges.</p>
+
+              <div class="control-row mt-8">
+                <label for="edge-round">Outer Edge Rounding</label>
+                <span id="edge-round-val" class="mono">0.45 mm</span>
+              </div>
+              <input id="edge-round" type="range" min="0.1" max="1.5" step="0.05" value="0.45" />
+
+              <div class="control-row mt-8">
+                <label for="draft-angle">Sand Draft Taper</label>
+                <span id="draft-angle-val" class="mono">2.5°</span>
+              </div>
+              <input id="draft-angle" type="range" min="0" max="8" step="0.5" value="2.5" />
+              <p class="hint-text">Tapers walls away from the mid parting plane so sand releases cleanly.</p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>3D Print &amp; Mold Setup</h2>
+              </div>
+
+              <label class="field-label">Pattern Split Mode</label>
+              <div class="seg-group full" id="pattern-mode-group">
+                <button type="button" class="seg-btn active" data-mode="full">Full Ring</button>
+                <button type="button" class="seg-btn" data-mode="split_half">Split Half</button>
+                <button type="button" class="seg-btn" data-mode="split_pair">Split Pair ×2</button>
+              </div>
+              <p id="split-mode-hint" class="hint-text mt-6">
+                1-piece pattern pressed halfway into drag sand, then cope packed on top.
+              </p>
+
+              <label class="field-label mt-10">Export / Print Orientation</label>
+              <div class="seg-group full" id="orientation-group">
+                <button type="button" class="seg-btn active" data-orient="flat">Flat on Plate</button>
+                <button type="button" class="seg-btn" data-orient="upright">Upright on Sprue</button>
+              </div>
+              <p id="orientation-hint" class="hint-text mt-4">
+                Ring lies flat on the build plate (Z = 0).
+              </p>
+
+              <label class="check-row mt-10">
+                <input id="include-sprue" type="checkbox" />
+                <span>Add Integrated Pouring Sprue</span>
+              </label>
+
+              <div id="sprue-options" class="sub-card hidden">
+                <label class="field-label" for="creator-sprue-style">Sprue Style</label>
+                <select id="creator-sprue-style" class="select-input">
+                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
+                  <option value="cone">Tapered Cone (Classic)</option>
+                  <option value="fan">Flat Fan / Fishtail Gate</option>
+                  <option value="ybranch">Y-Branch (Dual Feed)</option>
+                </select>
+                <p id="creator-sprue-desc" class="hint-text mt-4"></p>
+
+                <div class="control-row mt-8">
+                  <label for="sprue-diam">Sprue Neck Ø</label>
+                  <span id="sprue-diam-val" class="mono">3.5 mm</span>
+                </div>
+                <input id="sprue-diam" type="range" min="2.0" max="6.0" step="0.25" value="3.5" />
+
+                <div class="control-row mt-8">
+                  <label for="sprue-len">Sprue Length</label>
+                  <span id="sprue-len-val" class="mono">14 mm</span>
+                </div>
+                <input id="sprue-len" type="range" min="8" max="28" step="1" value="14" />
+
+                <label class="check-row mt-8">
+                  <input id="include-vents" type="checkbox" />
+                  <span>Add Air Vent Channels (×2)</span>
+                </label>
+              </div>
+
+              <div class="action-stack mt-12">
+                <button id="creator-export-btn" class="btn btn-primary full-w">Export Binary STL</button>
+                <button id="send-to-viewer-btn" class="btn btn-secondary full-w">
+                  Open in STL Inspector (Measure / Slice)
+                </button>
+                <div id="export-filename-preview" class="filename-preview"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- MODE 2: PENDANT PATTERN CREATOR -->
+          <div id="panel-pendant" class="panel-stack hidden">
+            <section class="card">
+              <div class="card-head">
+                <h2>Pendant Shape</h2>
+                <span class="val-pill good-pill">0% Undercut ✓</span>
+              </div>
+              <div id="pendant-shape-grid" class="profile-grid"></div>
+              <p id="pendant-shape-desc" class="hint-text mt-6"></p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Relief Profile &amp; Bail</h2>
+              </div>
+              <div id="pendant-profile-grid" class="profile-grid"></div>
+              <p id="pendant-profile-desc" class="hint-text mt-6"></p>
+
+              <div class="sub-card mt-10">
+                <label class="field-label">Top Bail Style</label>
+                <div id="pendant-bail-group" class="seg-group full"></div>
+                <p id="pendant-bail-desc" class="hint-text mt-4"></p>
+
+                <div id="pendant-bail-size-wrap" class="mt-8">
+                  <div class="control-row">
+                    <label for="pendant-bail-hole">Bail Size / Hole Ø</label>
+                    <span id="pendant-bail-hole-val" class="mono">3.6 mm</span>
+                  </div>
+                  <input id="pendant-bail-hole" type="range" min="2.4" max="6.0" step="0.2" value="3.6" />
+                </div>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Dimensions &amp; Sand Draft</h2>
+                <button type="button" id="pendant-reset-dims-btn" class="btn btn-mini btn-ghost" title="Reset pendant dimensions to defaults">
+                  Reset
+                </button>
+              </div>
+
+              <div class="control-row">
+                <label for="pendant-width">Width</label>
+                <span id="pendant-width-val" class="mono">22.0 mm</span>
+              </div>
+              <input id="pendant-width" type="range" min="10" max="55" step="0.5" value="22" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-height">Height</label>
+                <span id="pendant-height-val" class="mono">28.0 mm</span>
+              </div>
+              <input id="pendant-height" type="range" min="12" max="75" step="0.5" value="28" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-thick">Thickness</label>
+                <span id="pendant-thick-val" class="mono">3.2 mm</span>
+              </div>
+              <input id="pendant-thick" type="range" min="1.6" max="8.0" step="0.1" value="3.2" />
+              <p id="pendant-thin-warn" class="warn-text hidden">
+                Below 2.0 mm — wide flat pendants fill more reliably at ≥ 2.4 mm thickness.
+              </p>
+
+              <div class="control-row mt-8">
+                <label for="pendant-bevel">Edge Bevel</label>
+                <span id="pendant-bevel-val" class="mono">0.65 mm</span>
+              </div>
+              <input id="pendant-bevel" type="range" min="0.15" max="2.0" step="0.05" value="0.65" />
+
+              <div class="control-row mt-8">
+                <label for="pendant-draft">Sand Draft Taper</label>
+                <span id="pendant-draft-val" class="mono">4.0°</span>
+              </div>
+              <input id="pendant-draft" type="range" min="2" max="12" step="0.5" value="4" />
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2>Shrinkage &amp; Pouring Sprue</h2>
+              </div>
+
+              <label class="field-label" for="pendant-alloy-preset">Metal Alloy Preset</label>
+              <select id="pendant-alloy-preset" class="select-input"></select>
+
+              <div class="control-row mt-8">
+                <label for="pendant-shrink-slider">Shrinkage Allowance</label>
+                <span id="pendant-shrink-val" class="mono">1.8%</span>
+              </div>
+              <input id="pendant-shrink-slider" type="range" min="0" max="4" step="0.1" value="1.8" />
+
+              <label class="check-row mt-10">
+                <input id="pendant-include-sprue" type="checkbox" />
+                <span>Add Integrated Pouring Sprue</span>
+              </label>
+
+              <div id="pendant-sprue-options" class="sub-card hidden">
+                <label class="field-label" for="pendant-sprue-style">Sprue Style</label>
+                <select id="pendant-sprue-style" class="select-input">
+                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
+                  <option value="cone">Tapered Cone (Classic)</option>
+                  <option value="fan">Flat Fan / Fishtail Gate</option>
+                  <option value="ybranch">Y-Branch (Dual Feed)</option>
+                </select>
+
+                <div class="control-row mt-8">
+                  <label for="pendant-sprue-diam">Sprue Neck Ø</label>
+                  <span id="pendant-sprue-diam-val" class="mono">3.5 mm</span>
+                </div>
+                <input id="pendant-sprue-diam" type="range" min="2.0" max="6.0" step="0.25" value="3.5" />
+
+                <div class="control-row mt-8">
+                  <label for="pendant-sprue-len">Sprue Length</label>
+                  <span id="pendant-sprue-len-val" class="mono">14 mm</span>
+                </div>
+                <input id="pendant-sprue-len" type="range" min="8" max="28" step="1" value="14" />
+
+                <label class="check-row mt-8">
+                  <input id="pendant-sprue-upright" type="checkbox" />
+                  <span>Stand Upright on Sprue Base (Z = 0)</span>
+                </label>
+
+                <label class="check-row mt-8">
+                  <input id="pendant-include-vents" type="checkbox" />
+                  <span>Add Air Vent Channels (×2)</span>
+                </label>
+              </div>
+
+              <div class="action-stack mt-12">
+                <button id="pendant-export-btn" class="btn btn-primary full-w">Export Pendant STL</button>
+                <button id="pendant-to-viewer-btn" class="btn btn-secondary full-w">
+                  Open in STL Inspector (Measure / Slice)
+                </button>
+                <div id="pendant-filename-preview" class="filename-preview"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- MODE 3: STL VIEWER & INSPECTOR -->
+          <div id="panel-viewer" class="panel-stack hidden">
+            <section class="card">
+              <div class="card-head">
+                <h2>STL Files</h2>
+                <label class="btn btn-mini btn-secondary file-btn">
+                  + Add Files
+                  <input id="viewer-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+                </label>
+              </div>
+
+              <div id="stl-drop-box" class="drop-box">
+                <div class="drop-icon">⬇</div>
+                <p><strong>Drop .STL files here</strong></p>
+                <p class="hint-text">or click “Open .STL” to inspect files from your jeweler</p>
+              </div>
+
+              <ul id="stl-file-list" class="file-list"></ul>
+            </section>
+
+            <section class="card" id="viewer-tools-card">
+              <div class="card-head">
+                <h2>Inspection Tools</h2>
+              </div>
+
+              <div class="tool-block">
+                <div class="control-row">
+                  <label>2-Point Caliper</label>
+                  <button id="caliper-toggle-btn" class="btn btn-mini btn-secondary">Enable Caliper</button>
+                </div>
+                <p class="hint-text">Click two opposite points inside a ring bore to measure exact Ø and US size.</p>
+                <div id="caliper-result" class="caliper-box hidden">
+                  <div>
+                    <span>Distance</span>
+                    <strong id="caliper-dist-mm">—</strong>
+                  </div>
+                  <div>
+                    <span>≈ Ring Size</span>
+                    <strong id="caliper-us-size">—</strong>
+                  </div>
+                  <button id="caliper-clear-btn" class="btn btn-mini btn-ghost">Clear</button>
+                </div>
+              </div>
+
+              <div class="tool-block mt-10">
+                <div class="control-row">
+                  <label>Cross-Section Slicer</label>
+                  <div class="seg-group" id="clip-axis-group">
+                    <button type="button" class="seg-btn active" data-axis="off">Off</button>
+                    <button type="button" class="seg-btn" data-axis="z">Z</button>
+                    <button type="button" class="seg-btn" data-axis="y">Y</button>
+                    <button type="button" class="seg-btn" data-axis="x">X</button>
+                  </div>
+                </div>
+                <div id="clip-slider-wrap" class="hidden mt-8">
+                  <div class="control-row">
+                    <label for="clip-slider">Cut Position</label>
+                    <span id="clip-val" class="mono">50%</span>
+                  </div>
+                  <input id="clip-slider" type="range" min="0" max="100" step="0.5" value="50" />
+                </div>
+              </div>
+            </section>
+
+            <section class="card" id="viewer-scale-card">
+              <div class="card-head">
+                <h2>Adjust &amp; Export STL</h2>
+                <button type="button" id="viewer-reset-adj-btn" class="btn btn-mini btn-ghost" title="Reset all STL adjustments to original">
+                  Reset
+                </button>
+              </div>
+
+              <div class="seg-group full" id="scale-mode-group">
+                <button type="button" class="seg-btn active" data-smode="deform">Ring Sliders</button>
+                <button type="button" class="seg-btn" data-smode="percent">Uniform Scale</button>
+              </div>
+
+              <!-- RING-AWARE CYLINDRICAL DEFORMERS -->
+              <div id="scale-deform-panel" class="mt-8">
+                <div class="bore-banner" id="bore-info-banner">
+                  <div class="control-row">
+                    <span>Detected Bore</span>
+                    <strong id="bore-detected-val" class="mono">—</strong>
+                  </div>
+                  <div class="control-row mt-6">
+                    <label>Bore Axis</label>
+                    <div class="seg-group" id="bore-axis-group">
+                      <button type="button" class="seg-btn active" data-baxis="auto">Auto</button>
+                      <button type="button" class="seg-btn" data-baxis="z">Z</button>
+                      <button type="button" class="seg-btn" data-baxis="y">Y</button>
+                      <button type="button" class="seg-btn" data-baxis="x">X</button>
+                    </div>
+                  </div>
+                  <label class="check-row mt-6">
+                    <input id="show-bore-guide" type="checkbox" checked />
+                    <span>Show Bore Alignment Ring</span>
+                  </label>
+                </div>
+
+                <div class="control-row mt-10">
+                  <label for="deform-us-size">Target US Ring Size</label>
+                  <span id="deform-us-val" class="val-pill accent">Original</span>
+                </div>
+                <input id="deform-us-size" type="range" min="3" max="15" step="0.25" value="9" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-shrink-pct">Shrinkage Compensation</label>
+                  <span id="deform-shrink-val" class="mono">0.0%</span>
+                </div>
+                <input id="deform-shrink-pct" type="range" min="0" max="4" step="0.1" value="0" />
+                <div class="quick-btns mt-4">
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="0">0%</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="1.8">+1.8% Silver</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-deform-shrink="2.0">+2.0% Bronze</button>
+                </div>
+
+                <div class="control-row mt-10">
+                  <label for="deform-width-pct">Band Width</label>
+                  <span id="deform-width-val" class="mono">100%</span>
+                </div>
+                <input id="deform-width-pct" type="range" min="60" max="160" step="1" value="100" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-wall-mm">Wall Thickness Boost</label>
+                  <span id="deform-wall-val" class="mono">0.00 mm</span>
+                </div>
+                <input id="deform-wall-mm" type="range" min="-0.6" max="2.0" step="0.05" value="0" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-taper-pct">Bottom Shank Taper</label>
+                  <span id="deform-taper-val" class="mono">0%</span>
+                </div>
+                <input id="deform-taper-pct" type="range" min="0" max="50" step="1" value="0" />
+                <label class="inline-toggle mt-4">
+                  <input id="deform-flip-top" type="checkbox" />
+                  <span>Flip Top / Bottom Taper</span>
+                </label>
+
+                <div class="control-row mt-8">
+                  <label for="deform-comfort-mm">Comfort Fit (Inner Bevel)</label>
+                  <span id="deform-comfort-val" class="mono">0.00 mm</span>
+                </div>
+                <input id="deform-comfort-mm" type="range" min="0" max="0.8" step="0.05" value="0" />
+
+                <div class="control-row mt-8">
+                  <label for="deform-draft-deg">Sand Draft Taper</label>
+                  <span id="deform-draft-val" class="mono">0.0°</span>
+                </div>
+                <input id="deform-draft-deg" type="range" min="0" max="8" step="0.5" value="0" />
+
+                <p class="hint-text mt-8">
+                  Ring Sliders adjust finger size, wall thickness, width, taper &amp; draft independently while preserving detail. (On rings with round stone seats/prongs, non-uniform changes may slightly ovalize round seats.)
+                </p>
+              </div>
+
+              <!-- UNIFORM SCALE -->
+              <div id="scale-percent-panel" class="hidden mt-8">
+                <div class="control-row">
+                  <label for="viewer-scale-slider">Uniform Scale</label>
+                  <span id="viewer-scale-val" class="mono">100.0%</span>
+                </div>
+                <input id="viewer-scale-slider" type="range" min="50" max="160" step="0.2" value="100" />
+                <div class="quick-btns mt-6">
+                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="100">Reset 100%</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="101.8">+1.8% Silver</button>
+                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="102.0">+2.0% Bronze</button>
+                </div>
+                <p class="hint-text mt-8">
+                  Uniform Scale resizes every dimension proportionally (useful for charms, pendants, or pure shrinkage scaling).
+                </p>
+              </div>
+
+              <div class="sub-card mt-10">
+                <label class="check-row">
+                  <input id="viewer-include-sprue" type="checkbox" />
+                  <span>Attach Pouring Sprue to STL</span>
+                </label>
+
+                <div id="viewer-sprue-options" class="hidden mt-8">
+                  <label class="field-label" for="viewer-sprue-style">Sprue Style</label>
+                  <select id="viewer-sprue-style" class="select-input">
+                    <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
+                    <option value="cone">Tapered Cone (Classic)</option>
+                    <option value="fan">Flat Fan / Fishtail Gate</option>
+                    <option value="ybranch">Y-Branch (Dual Feed)</option>
+                  </select>
+                  <p id="viewer-sprue-desc" class="hint-text mt-4"></p>
+
+                  <label class="field-label mt-8">Attach Side</label>
+                  <div class="seg-group full" id="viewer-sprue-side-group">
+                    <button type="button" class="seg-btn active" data-side="-y">-Y</button>
+                    <button type="button" class="seg-btn" data-side="+y">+Y</button>
+                    <button type="button" class="seg-btn" data-side="-x">-X</button>
+                    <button type="button" class="seg-btn" data-side="+x">+X</button>
+                    <button type="button" class="seg-btn" data-side="-z">-Z</button>
+                  </div>
+
+                  <div class="control-row mt-8">
+                    <label for="viewer-sprue-diam">Sprue Neck Ø</label>
+                    <span id="viewer-sprue-diam-val" class="mono">3.5 mm</span>
+                  </div>
+                  <input id="viewer-sprue-diam" type="range" min="2.0" max="6.0" step="0.25" value="3.5" />
+
+                  <div class="control-row mt-8">
+                    <label for="viewer-sprue-len">Sprue Length</label>
+                    <span id="viewer-sprue-len-val" class="mono">14 mm</span>
+                  </div>
+                  <input id="viewer-sprue-len" type="range" min="8" max="28" step="1" value="14" />
+
+                  <div class="control-row mt-8">
+                    <label for="viewer-sprue-embed">Embed into Shank</label>
+                    <span id="viewer-sprue-embed-val" class="mono">1.2 mm</span>
+                  </div>
+                  <input id="viewer-sprue-embed" type="range" min="0.4" max="3.0" step="0.1" value="1.2" />
+
+                  <label class="check-row mt-8">
+                    <input id="viewer-stand-on-sprue" type="checkbox" checked />
+                    <span>Orient Flat on Sprue Base (Z = 0)</span>
+                  </label>
+
+                  <label class="check-row mt-8">
+                    <input id="viewer-include-vents" type="checkbox" />
+                    <span>Add Air Vent Channels (×2)</span>
+                  </label>
+                </div>
+              </div>
+
+              <button id="viewer-export-btn" class="btn btn-primary full-w mt-10" disabled>
+                Export STL
+              </button>
+            </section>
+          </div>
+        </aside>
+
+        <!-- Center 3D Viewport -->
+        <section class="viewport-wrap" id="viewport-wrap">
+          <div id="viewport" class="viewport"></div>
+
+          <!-- Global Drag Overlay -->
+          <div id="drag-overlay" class="drag-overlay hidden">
+            <div class="drag-overlay-box">
+              <div class="drop-icon">◎</div>
+              <h3>Drop .STL File to Inspect</h3>
+              <p>Supports Binary &amp; ASCII STL meshes in millimeters</p>
+            </div>
+          </div>
+
+          <!-- Draft Angle Legend -->
+          <div id="draft-legend" class="floating-card top-left hidden">
+            <div class="legend-title">Sand-Casting Draft Analysis</div>
+            <div class="legend-row"><span class="swatch good"></span> Clean release (&gt; 1.5° draft)</div>
+            <div class="legend-row"><span class="swatch warn"></span> Vertical wall (~0° draft)</div>
+            <div class="legend-row"><span class="swatch bad"></span> Undercut (traps / tears sand)</div>
+            <div class="control-row mt-8">
+              <label>Flask Pull Axis</label>
+              <div class="seg-group" id="pull-axis-group">
+                <button type="button" class="seg-btn active" data-pull="z">Z</button>
+                <button type="button" class="seg-btn" data-pull="y">Y</button>
+                <button type="button" class="seg-btn" data-pull="x">X</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Caliper Status Pill -->
+          <div id="caliper-banner" class="floating-pill top-center hidden">
+            Caliper Active — Click 2 points on the mesh to measure distance (ESC to exit)
+          </div>
+
+          <!-- Empty Viewer Prompt -->
+          <div id="viewer-empty-state" class="empty-overlay hidden">
+            <div class="empty-card">
+              <h3>No STL File Loaded Yet</h3>
+              <p>Drag &amp; drop any <code>.stl</code> file from your jeweler onto this window, or click Open .STL.</p>
+              <div class="empty-actions">
+                <label class="btn btn-primary file-btn">
+                  Browse Local .STL Files
+                  <input id="empty-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+                </label>
+                <button id="load-pattern-into-viewer" class="btn btn-secondary">
+                  Load Current Ring Pattern
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Viewport Toolbar -->
+          <div class="viewport-toolbar">
+            <div class="toolbar-group" id="material-group" title="Surface Finish">
+              <button type="button" class="tb-btn active" data-mat="silver">Silver</button>
+              <button type="button" class="tb-btn" data-mat="gold">Gold</button>
+              <button type="button" class="tb-btn" data-mat="bronze">Bronze</button>
+              <button type="button" class="tb-btn" data-mat="pla">PLA</button>
+              <button type="button" class="tb-btn" data-mat="draft">Draft Check</button>
+            </div>
+
+            <div class="toolbar-divider"></div>
+
+            <div class="toolbar-group">
+              <button type="button" id="toggle-wireframe" class="tb-btn">Wire</button>
+              <button type="button" id="toggle-parting" class="tb-btn">Parting Plane</button>
+              <button type="button" id="toggle-flask" class="tb-btn active" title="Show 4.25&quot; × 2.75&quot; sand-casting flask bounds">Flask</button>
+              <button type="button" id="toggle-grid" class="tb-btn active">Grid</button>
+            </div>
+
+            <div class="toolbar-divider"></div>
+
+            <div class="toolbar-group" id="camera-group">
+              <button type="button" class="tb-btn" data-cam="iso">Iso</button>
+              <button type="button" class="tb-btn" data-cam="top">Top</button>
+              <button type="button" class="tb-btn" data-cam="front">Front</button>
+              <button type="button" class="tb-btn" data-cam="side">Side</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Foundry Metrics Sidebar -->
+        <aside class="sidebar sidebar-right">
+          <section class="card">
+            <div class="card-head">
+              <h2>Mesh &amp; Dimensions</h2>
+              <span id="active-source-badge" class="val-pill">Parametric</span>
+            </div>
+            <div class="metric-grid">
+              <div class="metric-box">
+                <span>Width (X)</span>
+                <strong id="stat-x">—</strong>
+              </div>
+              <div class="metric-box">
+                <span>Depth (Y)</span>
+                <strong id="stat-y">—</strong>
+              </div>
+              <div class="metric-box">
+                <span>Height (Z)</span>
+                <strong id="stat-z">—</strong>
+              </div>
+              <div class="metric-box">
+                <span>Volume</span>
+                <strong id="stat-vol">—</strong>
+              </div>
+            </div>
+            <div class="meta-line mt-8">
+              <span>Triangles</span>
+              <span id="stat-tris" class="mono">—</span>
+            </div>
+            <div class="meta-line">
+              <span>Normal Check</span>
+              <span id="stat-normals" class="mono">—</span>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Estimated Metal Weight</h2>
+            </div>
+            <p class="hint-text mb-8">
+              Melt charge adds <strong>+40%</strong> for pouring sprue &amp; button head pressure.
+            </p>
+            <table class="weight-table">
+              <thead>
+                <tr>
+                  <th>Alloy</th>
+                  <th class="num">Ring (g)</th>
+                  <th class="num">Melt (g)</th>
+                </tr>
+              </thead>
+              <tbody id="weight-tbody"></tbody>
+            </table>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Sand-Casting Flask</h2>
+              <span id="flask-fit-badge" class="val-pill good-pill">Fits ✓</span>
+            </div>
+            <div class="flask-inputs">
+              <div>
+                <label for="flask-len-in">Inside L (in)</label>
+                <input id="flask-len-in" type="number" min="1.5" max="12" step="0.05" value="4.25" class="num-input full-w" />
+              </div>
+              <div>
+                <label for="flask-wid-in">Inside W (in)</label>
+                <input id="flask-wid-in" type="number" min="1.5" max="12" step="0.05" value="2.75" class="num-input full-w" />
+              </div>
+            </div>
+            <div class="control-row mt-8">
+              <span id="flask-mm-readout" class="hint-text" style="margin:0;">108.0 × 69.9 mm (12 mm safe wall)</span>
+              <button type="button" id="flask-rotate-btn" class="btn btn-mini btn-ghost" title="Swap horizontal / vertical flask orientation">
+                Rotate 90°
+              </button>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>Sand-Casting Checklist</h2>
+            </div>
+            <ul id="foundry-checklist" class="checklist"></ul>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+  </body>
+</html>
