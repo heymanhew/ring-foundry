@@ -880,6 +880,14 @@ function getActiveWorldBounds() {
   return { worldBox, sphere, size, center };
 }
 
+function applyCameraImmediate() {
+  // Temporarily disable damping during programmatic snap so leftover touch velocity never drifts target off-center
+  const wasDamping = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = wasDamping;
+}
+
 /**
  * Smoothly shifts OrbitControls target to the active model's exact geometric center WITHOUT changing
  * the user's current camera angle or zoom distance (used when switching between tabs or profiles!).
@@ -891,7 +899,7 @@ function recenterCameraPreservingAngle() {
   const offset = camera.position.clone().sub(controls.target);
   controls.target.copy(target);
   camera.position.copy(target).add(offset);
-  controls.update();
+  applyCameraImmediate();
 }
 
 function fitCameraToActiveMesh(view = 'iso') {
@@ -902,12 +910,12 @@ function fitCameraToActiveMesh(view = 'iso') {
   const isMobile = window.matchMedia('(max-width: 900px)').matches;
   const radius = Math.max(sphere.radius, 8);
 
-  // FOV-aware distance ensures model fits cleanly inside BOTH width and height on phones & desktops
+  // FOV-aware distance framed to show the model dead-center with comfortable flask context around it
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
   const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * Math.max(0.4, camera.aspect));
   const minHalfFov = Math.min(vFovRad, hFovRad) * 0.5;
-  const padMult = isMobile ? 1.55 : 1.42;
-  const dist = Math.max(18, (radius / Math.sin(minHalfFov)) * padMult);
+  const padMult = isMobile ? 2.45 : 1.75;
+  const dist = Math.max(24, (radius / Math.sin(minHalfFov)) * padMult);
 
   // Always lock OrbitControls target to the exact center of the model so zooming & orbiting stay centered
   const target = center.clone();
@@ -920,19 +928,30 @@ function fitCameraToActiveMesh(view = 'iso') {
   } else if (view === 'side') {
     camera.position.set(target.x + dist, target.y + Math.max(size.y, 8) * 0.12, target.z);
   } else {
-    // Preferred front-elevated 3/4 perspective (~44° elevation, ~13° azimuth) focused dead-center on model
-    const dir = new THREE.Vector3(0.16, 0.70, 0.70).normalize();
+    // Exact preferred front-left elevated perspective (~34° elevation, ~16° left azimuth) focused dead-center on model
+    const dir = new THREE.Vector3(-0.23, 0.56, 0.80).normalize();
     camera.position.copy(target).addScaledVector(dir, dist);
   }
-  controls.update();
+  applyCameraImmediate();
 }
 
 function zoomCameraByFactor(factor) {
+  const bounds = getActiveWorldBounds();
+  if (bounds) {
+    // Keep zoom focal point locked cleanly onto the exact center of the model
+    const offset = camera.position.clone().sub(controls.target);
+    const nextLen = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
+    offset.setLength(nextLen);
+    controls.target.copy(bounds.center);
+    camera.position.copy(bounds.center).add(offset);
+    applyCameraImmediate();
+    return;
+  }
   const offset = camera.position.clone().sub(controls.target);
   const nextLen = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
   offset.setLength(nextLen);
   camera.position.copy(controls.target).add(offset);
-  controls.update();
+  applyCameraImmediate();
 }
 
 // ---------------------------------------------------------------------------
@@ -1906,24 +1925,48 @@ function initUi() {
     els.qnavSpin.classList.toggle('active', controls.autoRotate);
   });
 
-  // Double-tap / double-click on 3D canvas re-centers & fits model cleanly
+  // Double-tap / double-click on 3D canvas re-centers & snaps cleanly to preferred perspective
   let lastTapTime = 0;
+  let lastTapPos = null;
+  let touchStartPos = null;
   renderer.domElement.addEventListener('dblclick', () => {
     if (!state.viewer.caliperActive) fitCameraToActiveMesh('iso');
   });
   renderer.domElement.addEventListener(
-    'touchend',
+    'touchstart',
     (e) => {
-      if (state.viewer.caliperActive || e.touches.length > 0 || e.changedTouches.length !== 1) return;
-      const now = Date.now();
-      if (now - lastTapTime < 300) {
-        fitCameraToActiveMesh('iso');
-        lastTapTime = 0;
+      if (e.touches.length === 1) {
+        touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       } else {
-        lastTapTime = now;
+        touchStartPos = null;
       }
     },
     { passive: true }
+  );
+  renderer.domElement.addEventListener(
+    'touchend',
+    (e) => {
+      if (state.viewer.caliperActive || e.touches.length > 0 || e.changedTouches.length !== 1 || !touchStartPos) {
+        return;
+      }
+      const t = e.changedTouches[0];
+      const dragDist = Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y);
+      if (dragDist > 16) return; // Ignore drags/rotations
+
+      const now = Date.now();
+      const tapSpread = lastTapPos ? Math.hypot(t.clientX - lastTapPos.x, t.clientY - lastTapPos.y) : 0;
+      if (now - lastTapTime < 340 && tapSpread < 44) {
+        e.preventDefault();
+        fitCameraToActiveMesh('iso');
+        requestAnimationFrame(() => fitCameraToActiveMesh('iso'));
+        lastTapTime = 0;
+        lastTapPos = null;
+      } else {
+        lastTapTime = now;
+        lastTapPos = { x: t.clientX, y: t.clientY };
+      }
+    },
+    { passive: false }
   );
 
   // Mode Tabs
