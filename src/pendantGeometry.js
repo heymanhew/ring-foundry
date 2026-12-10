@@ -477,9 +477,31 @@ function buildPendantBody(params) {
 }
 
 /**
+ * Finds the exact top surface Y of `bodyGeo` right at x = 0 (critical for shapes with a top dip like Heart!).
+ */
+function findCenterTopY(bodyGeo, zSample) {
+  bodyGeo.computeBoundingBox();
+  const maxY = bodyGeo.boundingBox.max.y;
+  const tmpMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const tmpMesh = new THREE.Mesh(bodyGeo, tmpMat);
+  tmpMesh.updateMatrixWorld(true);
+
+  const raycaster = new THREE.Raycaster(
+    new THREE.Vector3(0, maxY + 10, zSample),
+    new THREE.Vector3(0, -1, 0)
+  );
+  const hits = raycaster.intersectObject(tmpMesh, false);
+  tmpMat.dispose();
+
+  return hits.length > 0 ? hits[0].point.y : maxY;
+}
+
+/**
  * Builds a sand-castable top bail tab at 12 o'clock (+Y):
  *  - 'solid_tab'  : drafted solid tab (zero fragile sand hole; drill after cast)
  *  - 'drilled_tab': watertight drafted eyelet ring with generous through-hole (0% undercuts)
+ * Automatically snaps to the actual x = 0 top contour (e.g. Heart cleft) and adds a drafted
+ * bridge stem when the center dips below the top lobes so the bail is always 100% attached.
  */
 function buildBailGeometry(params, bodyGeo) {
   const {
@@ -493,14 +515,24 @@ function buildBailGeometry(params, bodyGeo) {
   if (bailStyle === 'none') return null;
 
   bodyGeo.computeBoundingBox();
-  const topY = bodyGeo.boundingBox.max.y;
+  const maxY = bodyGeo.boundingBox.max.y;
   const bailThickness = Math.min(thicknessMm, Math.max(2.0, thicknessMm * 0.85));
   const isDouble = profile === 'double_sided';
   const zOffset = isDouble ? 0.5 * (thicknessMm - bailThickness) : 0;
+  const zProbe = isDouble ? thicknessMm * 0.5 : Math.min(0.35, bailThickness * 0.25);
+
+  const centerTopY = findCenterTopY(bodyGeo, zProbe);
+  const dipDepth = Math.max(0, maxY - centerTopY);
 
   if (bailStyle === 'solid_tab') {
     const tabW = Math.max(5.5, bailHoleDiamMm + 3.2);
-    const tabH = Math.max(6.2, bailHoleDiamMm + 3.8);
+    const baseTabH = Math.max(6.2, bailHoleDiamMm + 3.8);
+    // Span from well inside the x = 0 top surface (cleft) up past the highest lobes
+    const embed = 2.2;
+    const tabBottomY = centerTopY - embed;
+    const tabTopY = Math.max(centerTopY + baseTabH * 0.72, maxY + baseTabH * 0.52);
+    const tabH = tabTopY - tabBottomY;
+
     const tabGeo = buildPendantBody({
       shape: 'oval',
       profile: isDouble ? 'double_sided' : 'flat_bevel',
@@ -510,14 +542,14 @@ function buildBailGeometry(params, bodyGeo) {
       edgeBevelMm: Math.min(0.45, bailThickness * 0.2),
       draftAngleDeg: Math.max(3.5, draftAngleDeg),
     });
-    // Overlap cleanly into the top of the pendant body
-    tabGeo.translate(0, topY + tabH * 0.34, zOffset);
+    tabGeo.translate(0, 0.5 * (tabBottomY + tabTopY), zOffset);
     return tabGeo;
   }
 
   // 'drilled_tab': watertight drafted eyelet torus with 0.00% undercuts!
   const innerR = Math.max(1.3, bailHoleDiamMm * 0.5);
   const wallT = Math.max(1.6, bailHoleDiamMm * 0.48);
+  const outerR = innerR + wallT;
   const draftTan = Math.tan((clamp(Math.max(4.0, draftAngleDeg), 2, 14) * Math.PI) / 180);
   const segsTheta = 48;
 
@@ -528,9 +560,9 @@ function buildBailGeometry(params, bodyGeo) {
     const dOff = Math.min(halfH * draftTan, wallT * 0.3);
     const bev = Math.min(0.35, wallT * 0.22);
     // Outer wall from -halfH -> 0 -> +halfH (widest at z=0!)
-    loop.push([innerR + wallT - dOff - bev * 0.5, -halfH]);
-    loop.push([innerR + wallT, 0]);
-    loop.push([innerR + wallT - dOff - bev * 0.5, halfH]);
+    loop.push([outerR - dOff - bev * 0.5, -halfH]);
+    loop.push([outerR, 0]);
+    loop.push([outerR - dOff - bev * 0.5, halfH]);
     // Inner bore from +halfH -> 0 -> -halfH (narrowest at z=0!)
     loop.push([innerR + dOff + bev * 0.4, halfH]);
     loop.push([innerR, 0]);
@@ -539,9 +571,9 @@ function buildBailGeometry(params, bodyGeo) {
     // Flat back on z = 0 (parting plane), drafted inward on outside & outward on inside as z rises!
     const dOff = Math.min(bailThickness * draftTan, wallT * 0.34);
     const bev = Math.min(0.35, wallT * 0.22);
-    loop.push([innerR + wallT, 0]);
-    loop.push([innerR + wallT - dOff, bailThickness - bev]);
-    loop.push([innerR + wallT - dOff - bev * 0.6, bailThickness]);
+    loop.push([outerR, 0]);
+    loop.push([outerR - dOff, bailThickness - bev]);
+    loop.push([outerR - dOff - bev * 0.6, bailThickness]);
     loop.push([innerR + dOff + bev * 0.5, bailThickness]);
     loop.push([innerR + dOff, bailThickness - bev]);
     loop.push([innerR, 0]);
@@ -580,8 +612,38 @@ function buildBailGeometry(params, bodyGeo) {
   const eyelet = new THREE.BufferGeometry();
   eyelet.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   eyelet.setIndex(indices);
-  eyelet.translate(0, topY + innerR + wallT * 0.32, zOffset);
+
+  // Position eyelet high enough to clear lobes on Heart while embedding cleanly on convex tops
+  const eyeletCenterY =
+    dipDepth > 0.6
+      ? Math.max(centerTopY + innerR + wallT * 0.45, maxY + innerR * 0.25)
+      : centerTopY + innerR + wallT * 0.25;
+  eyelet.translate(0, eyeletCenterY, zOffset);
   eyelet.computeVertexNormals();
+
+  const eyeletBottomY = eyeletCenterY - outerR;
+  if (eyeletBottomY > centerTopY - 1.0) {
+    // Add a solid drafted bridge stem fusing the eyelet down into the cleft (e.g., Heart)
+    const stemBottomY = centerTopY - 2.2;
+    const stemTopY = eyeletCenterY - innerR - wallT * 0.2;
+    const stemH = Math.max(2.5, stemTopY - stemBottomY);
+    const stemW = Math.max(3.6, wallT * 2.15);
+    const stemGeo = buildPendantBody({
+      shape: 'dogtag',
+      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      widthMm: stemW,
+      heightMm: stemH,
+      thicknessMm: bailThickness,
+      edgeBevelMm: Math.min(0.4, bailThickness * 0.18),
+      draftAngleDeg: Math.max(3.5, draftAngleDeg),
+    });
+    stemGeo.translate(0, 0.5 * (stemBottomY + stemTopY), zOffset);
+    const combinedBail = mergeGeometries([eyelet, stemGeo]);
+    eyelet.dispose();
+    stemGeo.dispose();
+    return combinedBail;
+  }
+
   return eyelet;
 }
 
