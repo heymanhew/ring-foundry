@@ -150,7 +150,7 @@ export const RING_PROFILES = [
   {
     id: 'halfround',
     name: 'Half-Round (D-Shape)',
-    description: 'Flat inner bore with domed outer band — classic wedding band.',
+    description: 'Domed outer band with adjustable inner Comfort Fit — classic wedding band.',
   },
   {
     id: 'flat',
@@ -168,8 +168,33 @@ export const RING_PROFILES = [
     description: 'Peaked central ridge — natural draft angle for sand release.',
   },
   {
+    id: 'concave',
+    name: 'Concave (Scooped)',
+    description: 'Sculpted recessed center channel with softly raised outer rims.',
+  },
+  {
+    id: 'tapered',
+    name: 'Tapered Band',
+    description: 'Refined band wider on top that tapers gracefully down to the palm shank.',
+  },
+  {
+    id: 'cathedral',
+    name: 'Cathedral',
+    description: 'Graceful rising arch shoulders sweeping up to an elevated top crown.',
+  },
+  {
     id: 'signet',
     name: 'Signet Ring',
-    description: 'Tapered shank flaring to a flat bezel face — #1 sand-casting classic.',
+    description: 'Tapered shank flaring to a flat bezel face — 7 classic & geometric shapes.',
   },
+];
+
+export const SIGNET_SHAPES = [
+  { id: 'oval', name: 'Oval', description: 'Classic elliptical signet table.' },
+  { id: 'cushion', name: 'Cushion', description: 'Softly rounded pillow-square face.' },
+  { id: 'octagon', name: 'Octagon', description: 'Crisp 8-sided chamfered geometric table.' },
+  { id: 'square', name: 'Square', description: 'Architectural square bezel with eased corners.' },
+  { id: 'rectangle', name: 'Rectangle', description: 'Sleek elongated rectangular signet face.' },
+  { id: 'flattop', name: 'Flat Top Plane', description: 'Clean edge-to-edge flat plane cut across the top.' },
+  { id: 'round', name: 'Round', description: 'Classic circular bezel table.' },
 ];

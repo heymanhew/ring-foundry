@@ -5,6 +5,7 @@ import {
   ALLOYS,
   WEIGHT_ALLOYS,
   RING_PROFILES,
+  SIGNET_SHAPES,
   usSizeToDiameterMm,
   diameterMmToUsSize,
   diameterMmToEuSize,
@@ -47,7 +48,9 @@ const state = {
     shrinkagePct: 1.8,
     profile: 'comfort',
     bandWidthMm: 5.5,
+    bottomTaperPct: 0,
     wallThicknessMm: 2.2,
+    comfortFitMm: 0.4,
     edgeRoundingMm: 0.45,
     draftAngleDeg: 2.5,
     signetShape: 'oval',
@@ -130,16 +133,21 @@ const els = {
   profileGrid: $('profile-grid'),
   profileDesc: $('profile-desc'),
   signetOptions: $('signet-options'),
-  signetShapeGroup: $('signet-shape-group'),
+  signetShapeGrid: $('signet-shape-grid'),
+  signetShapeDesc: $('signet-shape-desc'),
   signetFaceWidth: $('signet-face-width'),
   signetFaceWidthVal: $('signet-face-width-val'),
   signetTopThick: $('signet-top-thick'),
   signetTopThickVal: $('signet-top-thick-val'),
   bandWidth: $('band-width'),
   bandWidthVal: $('band-width-val'),
+  bottomTaper: $('bottom-taper'),
+  bottomTaperVal: $('bottom-taper-val'),
   wallThick: $('wall-thick'),
   wallThickVal: $('wall-thick-val'),
   thinWallWarn: $('thin-wall-warn'),
+  comfortFit: $('comfort-fit'),
+  comfortFitVal: $('comfort-fit-val'),
   edgeRound: $('edge-round'),
   edgeRoundVal: $('edge-round-val'),
   draftAngle: $('draft-angle'),
@@ -625,8 +633,14 @@ function rebuildCreatorRing(fitCamera = false) {
 
   // Update slider readouts
   els.bandWidthVal.textContent = `${c.bandWidthMm.toFixed(2)} mm`;
+  const taperedBottomMm = Math.max(1.8, c.bandWidthMm * (1 - c.bottomTaperPct / 100));
+  els.bottomTaperVal.textContent =
+    c.bottomTaperPct > 0
+      ? `${c.bottomTaperPct.toFixed(0)}% (${taperedBottomMm.toFixed(2)} mm)`
+      : `0% (${c.bandWidthMm.toFixed(2)} mm)`;
   els.wallThickVal.textContent = `${c.wallThicknessMm.toFixed(1)} mm`;
   els.thinWallWarn.classList.toggle('hidden', c.wallThicknessMm >= 1.5);
+  els.comfortFitVal.textContent = `${c.comfortFitMm.toFixed(2)} mm`;
   els.edgeRoundVal.textContent = `${c.edgeRoundingMm.toFixed(2)} mm`;
   els.draftAngleVal.textContent = `${c.draftAngleDeg.toFixed(1)}°`;
   els.signetFaceWidthVal.textContent = `${c.signetFaceWidthMm.toFixed(1)} mm`;
@@ -671,7 +685,9 @@ function rebuildCreatorRing(fitCamera = false) {
     profile: c.profile,
     innerDiameterMm: printedDiam,
     bandWidthMm: c.bandWidthMm,
+    bottomTaperPct: c.bottomTaperPct,
     wallThicknessMm: c.wallThicknessMm,
+    comfortFitMm: c.comfortFitMm,
     edgeRoundingMm: c.edgeRoundingMm,
     draftAngleDeg: c.draftAngleDeg,
     signetFaceWidthMm: Math.max(c.signetFaceWidthMm, c.bandWidthMm + 1.0),
@@ -1154,11 +1170,37 @@ function initUi() {
         b.classList.toggle('active', b.dataset.profile === prof.id);
       }
       els.profileDesc.textContent = prof.description;
+      if (prof.id === 'tapered' && state.creator.bottomTaperPct < 10) {
+        state.creator.bottomTaperPct = 35;
+        els.bottomTaper.value = '35';
+      } else if (prof.id === 'comfort' && state.creator.comfortFitMm < 0.25) {
+        state.creator.comfortFitMm = 0.45;
+        els.comfortFit.value = '0.45';
+      }
       rebuildCreatorRing(false);
     });
     els.profileGrid.appendChild(btn);
   }
   els.profileDesc.textContent = RING_PROFILES[0].description;
+
+  // Populate Signet Face Shape buttons
+  for (const sh of SIGNET_SHAPES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shape-btn${sh.id === state.creator.signetShape ? ' active' : ''}`;
+    btn.dataset.shape = sh.id;
+    btn.textContent = sh.name;
+    btn.addEventListener('click', () => {
+      state.creator.signetShape = sh.id;
+      for (const b of els.signetShapeGrid.querySelectorAll('.shape-btn')) {
+        b.classList.toggle('active', b.dataset.shape === sh.id);
+      }
+      els.signetShapeDesc.textContent = sh.description;
+      rebuildCreatorRing(false);
+    });
+    els.signetShapeGrid.appendChild(btn);
+  }
+  els.signetShapeDesc.textContent = SIGNET_SHAPES[0].description;
 
   // Mode Tabs
   els.tabCreator.addEventListener('click', () => setMode('creator'));
@@ -1242,16 +1284,6 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
-  els.signetShapeGroup.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-shape]');
-    if (!btn) return;
-    state.creator.signetShape = btn.dataset.shape;
-    for (const b of els.signetShapeGroup.querySelectorAll('.seg-btn')) {
-      b.classList.toggle('active', b === btn);
-    }
-    rebuildCreatorRing(false);
-  });
-
   els.signetFaceWidth.addEventListener('input', () => {
     state.creator.signetFaceWidthMm = parseFloat(els.signetFaceWidth.value);
     rebuildCreatorRing(false);
@@ -1267,8 +1299,18 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
+  els.bottomTaper.addEventListener('input', () => {
+    state.creator.bottomTaperPct = parseFloat(els.bottomTaper.value);
+    rebuildCreatorRing(false);
+  });
+
   els.wallThick.addEventListener('input', () => {
     state.creator.wallThicknessMm = parseFloat(els.wallThick.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.comfortFit.addEventListener('input', () => {
+    state.creator.comfortFitMm = parseFloat(els.comfortFit.value);
     rebuildCreatorRing(false);
   });
 

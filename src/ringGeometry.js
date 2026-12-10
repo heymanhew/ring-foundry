@@ -40,6 +40,7 @@ function buildProfileLoop({
   wallThickness,
   bandWidth,
   edgeRounding,
+  comfortFitMm = 0.35,
   draftAngleDeg,
   halfOnly,
   profileSamples,
@@ -53,6 +54,7 @@ function buildProfileLoop({
   // For a given s in [0, 1], compute rIn(s) and rOut(s).
   // Draft widens the wall at s = 0 (parting plane) and narrows it slightly toward s = 1.
   const bevel = clamp(edgeRounding, 0.05, Math.min(halfW * 0.48, wallThickness * 0.48));
+  const safeComfort = clamp(comfortFitMm, 0, Math.min(wallThickness * 0.42, 1.15));
 
   function evalRadii(s) {
     const absS = clamp(Math.abs(s), 0, 1);
@@ -61,29 +63,28 @@ function buildProfileLoop({
     // Linear draft shift relative to parting plane (z = 0)
     const dDraft = absS * draftOffset;
 
-    let rIn = innerRadius + dDraft * 0.65;
+    // Universal inner Comfort Fit bevel/arch controlled by comfortFitMm slider
+    const innerEdgeEase = 0.05 * smoothstep(0.86, 1.0, absS);
+    const innerArch = safeComfort * Math.pow(absS, 1.9);
+    let rIn = innerRadius + innerArch + innerEdgeEase + dDraft * 0.48;
     let rOut = innerRadius + wallThickness - dDraft;
 
     if (profile === 'comfort') {
-      // Smooth elliptical dome on both inner and outer surfaces
-      // Inner dome gently pulls back near edges (comfort fit curve)
-      const innerCurve = Math.pow(absS, 2.2);
+      // Smooth elliptical dome outside
       const outerCurve = Math.sqrt(Math.max(0, 1 - absS * absS * 0.94));
-      const innerRelief = Math.min(wallThickness * 0.24, 0.55);
-      rIn = innerRadius + innerRelief * innerCurve + dDraft * 0.35;
       const outerBase = innerRadius + wallThickness * 0.38;
       const outerCap = wallThickness * 0.62;
       rOut = outerBase + outerCap * outerCurve - dDraft * 0.45;
     } else if (profile === 'halfround') {
-      // Flat inner bore with small edge fillet, smooth D-shape dome outside
-      const edgeT = smoothstep(1 - bevel / halfW, 1, absS);
-      rIn = innerRadius + bevel * 0.45 * edgeT * edgeT + dDraft * 0.6;
+      // Classic D-shape dome outside
       const dome = Math.sqrt(Math.max(0, 1 - absS * absS * 0.96));
       rOut = innerRadius + wallThickness * 0.26 + wallThickness * 0.74 * dome - dDraft * 0.35;
+    } else if (profile === 'tapered') {
+      // Refined low-court sleek outer profile
+      const dome = Math.sqrt(Math.max(0, 1 - absS * absS * 0.88));
+      rOut = innerRadius + wallThickness * 0.44 + wallThickness * 0.56 * dome - dDraft * 0.4;
     } else if (profile === 'beveled') {
-      // Flat inner bore, crisp 45-deg chamfered outer shoulders
-      const innerFillet = smoothstep(1 - bevel / halfW, 1, absS);
-      rIn = innerRadius + bevel * 0.4 * innerFillet + dDraft * 0.6;
+      // Crisp 45-deg chamfered outer shoulders
       const chamferStart = 1 - clamp(Math.max(bevel * 1.8, wallThickness * 0.42) / halfW, 0.12, 0.45);
       const chamferDepth = Math.min(wallThickness * 0.36, (1 - chamferStart) * halfW * 0.9);
       if (absS > chamferStart) {
@@ -93,23 +94,31 @@ function buildProfileLoop({
         rOut = innerRadius + wallThickness - dDraft * 0.7;
       }
     } else if (profile === 'knife') {
-      // Peaked triangular ridge on outside, comfort-rounded inside
-      const innerCurve = Math.pow(absS, 2.2);
-      const innerRelief = Math.min(wallThickness * 0.18, 0.4);
-      rIn = innerRadius + innerRelief * innerCurve + dDraft * 0.4;
       // Smooth rounded peak at s = 0 so it casts reliably without a fragile razor edge
       const peakRound = Math.sqrt(absS * absS + 0.015) - Math.sqrt(0.015);
       const peakNorm = peakRound / (Math.sqrt(1.015) - Math.sqrt(0.015));
       const baseWall = wallThickness * 0.34;
       const peakWall = wallThickness * 0.66;
       rOut = innerRadius + baseWall + peakWall * (1 - peakNorm) - dDraft * 0.25;
+    } else if (profile === 'concave') {
+      // Sculpted recessed/dished outer center channel with softly rounded outer rims
+      const scoopDepth = Math.min(wallThickness * 0.34, 0.95);
+      const rimPeak = smoothstep(0.0, 0.82, absS);
+      const scoop = (1 - Math.pow(rimPeak, 1.55)) * scoopDepth;
+      const rimEdge = smoothstep(0.82, 1.0, absS);
+      const rimDrop = bevel * 0.62 * (1 - Math.sqrt(Math.max(0, 1 - rimEdge * rimEdge)));
+      rOut = innerRadius + wallThickness - scoop - rimDrop - dDraft * 0.5;
+    } else if (profile === 'cathedral') {
+      // Sculpted high-shoulder cathedral arch cross-section (softly peaked crown)
+      const dome = Math.sqrt(Math.max(0, 1 - absS * absS * 0.92));
+      const ridge = 1 - Math.pow(absS, 1.45);
+      const blend = 0.55 * dome + 0.45 * ridge;
+      rOut = innerRadius + wallThickness * 0.32 + wallThickness * 0.68 * blend - dDraft * 0.35;
     } else {
-      // 'flat' (also base for 'signet' before signet modulation)
+      // 'flat' (also base for 'flattop' signet)
       const filletFrac = clamp(bevel / halfW, 0.02, 0.42);
       const edgeU = smoothstep(1 - filletFrac, 1, absS);
-      // Circular-ish corner rounding on outer and inner edges
       const cornerDrop = bevel * 0.65 * (1 - Math.sqrt(Math.max(0, 1 - edgeU * edgeU)));
-      rIn = innerRadius + cornerDrop * 0.55 + dDraft * 0.7;
       rOut = innerRadius + wallThickness - cornerDrop - dDraft;
     }
 
@@ -193,6 +202,50 @@ function buildProfileLoop({
 }
 
 /**
+ * Evaluates normalized 2D distance d(x, z) for each signet face shape
+ * (d <= 1.0 lies inside the flat signet table; d > 1.0 transitions down the shoulder).
+ */
+function evalSignetFaceNorm(shape, x, z, faceHalfW) {
+  const ax = Math.abs(x);
+  const az = Math.abs(z);
+
+  if (shape === 'round') {
+    const r = Math.max(1e-4, faceHalfW * 0.94);
+    return Math.hypot(ax / r, az / r);
+  }
+  if (shape === 'cushion') {
+    const rx = Math.max(1e-4, faceHalfW * 0.96);
+    const rz = Math.max(1e-4, faceHalfW * 0.94);
+    return Math.pow(Math.pow(ax / rx, 3.6) + Math.pow(az / rz, 3.6), 1 / 3.6);
+  }
+  if (shape === 'square') {
+    const rx = Math.max(1e-4, faceHalfW * 0.94);
+    const rz = Math.max(1e-4, faceHalfW * 0.94);
+    return Math.pow(Math.pow(ax / rx, 10) + Math.pow(az / rz, 10), 0.1);
+  }
+  if (shape === 'rectangle') {
+    // Sleek elongated rectangular bar table along the finger arc (X)
+    const rx = Math.max(1e-4, faceHalfW * 1.28);
+    const rz = Math.max(1e-4, faceHalfW * 0.78);
+    return Math.pow(Math.pow(ax / rx, 10) + Math.pow(az / rz, 10), 0.1);
+  }
+  if (shape === 'octagon') {
+    // True 8-sided chamfered octagon via smooth L-inf norm of (|x|, |z|, (|x|+|z|)/sqrt(2))
+    const rx = Math.max(1e-4, faceHalfW * 1.02);
+    const rz = Math.max(1e-4, faceHalfW * 0.95);
+    const nx = ax / rx;
+    const nz = az / rz;
+    const nd = (nx + nz) / Math.SQRT2;
+    const p = 14;
+    return Math.pow(Math.pow(nx, p) + Math.pow(nz, p) + Math.pow(nd, p), 1 / p);
+  }
+  // Default: 'oval'
+  const rx = Math.max(1e-4, faceHalfW * 1.15);
+  const rz = Math.max(1e-4, faceHalfW * 0.94);
+  return Math.hypot(ax / rx, az / rz);
+}
+
+/**
  * Generates a single swept ring BufferGeometry (either full ring or single split half).
  */
 function buildSingleRingGeometry(params, halfOnly) {
@@ -202,50 +255,81 @@ function buildSingleRingGeometry(params, halfOnly) {
     bandWidthMm = 5.0,
     wallThicknessMm = 2.2,
     edgeRoundingMm = 0.5,
+    comfortFitMm = 0.35,
+    bottomTaperPct = 0,
     draftAngleDeg = 2.5,
     signetFaceWidthMm = 12.0,
     signetTopThicknessMm = 4.2,
-    signetShape = 'oval', // 'oval' | 'cushion' | 'round'
+    signetShape = 'oval', // 'oval' | 'cushion' | 'octagon' | 'square' | 'rectangle' | 'flattop' | 'round'
     radialSegments = 128,
     profileSamples = 24,
   } = params;
 
   const innerRadius = innerDiameterMm / 2;
   const isSignet = profile === 'signet';
+  const isCathedral = profile === 'cathedral';
+  const isTapered = profile === 'tapered';
 
-  // Use a prototype loop at theta = 0 to know vertex count per ring slice
-  const baseProfile = isSignet ? 'comfort' : profile;
+  const baseProfile = isSignet
+    ? signetShape === 'flattop'
+      ? 'flat'
+      : 'comfort'
+    : profile;
 
   const slices = [];
-  const N_theta = isSignet ? Math.max(radialSegments, 160) : radialSegments;
+  const N_theta = isSignet ? Math.max(radialSegments, 192) : isCathedral ? Math.max(radialSegments, 160) : radialSegments;
+  const localProfileSamples = isSignet ? Math.max(profileSamples, 32) : profileSamples;
+
+  const taperFrac = clamp(bottomTaperPct / 100, 0, 0.6);
+  const minShankWidth = Math.max(1.8, bandWidthMm * (1 - taperFrac));
 
   // For signet ring, precompute top table plane height Y_table
   const signetExtraHeight = Math.max(0.8, signetTopThicknessMm - wallThicknessMm);
   const signetPeakR = innerRadius + wallThicknessMm + signetExtraHeight;
-  // Flat bezel cut slightly below the unclipped peak to form a crisp flat face
-  const tableCutDepth = Math.min(signetExtraHeight * 0.32 + 0.55, signetTopThicknessMm * 0.35);
+  const tableCutDepth =
+    signetShape === 'flattop'
+      ? Math.min(signetExtraHeight * 0.42 + 0.75, signetTopThicknessMm * 0.38)
+      : Math.min(signetExtraHeight * 0.32 + 0.55, signetTopThicknessMm * 0.34);
   const yTable = signetPeakR - tableCutDepth;
+
+  // Cathedral crown parameters
+  const cathedralRise = Math.max(2.2, wallThicknessMm * 1.15);
+  const cathedralTopY = innerRadius + wallThicknessMm + cathedralRise - 0.55;
 
   for (let i = 0; i < N_theta; i++) {
     const theta = (i / N_theta) * Math.PI * 2;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
+    const s = 0.5 * (1 + sinT); // 0 at bottom (6 o'clock), 1 at top (12 o'clock)
 
-    // For signet rings, modulate bandWidth & wallThickness smoothly around theta
-    // Top of ring is theta = +PI/2 (sinT = 1), bottom of shank is theta = -PI/2 (sinT = -1)
-    let localWidth = bandWidthMm;
+    // Universal Bottom Shank Taper applied smoothly from bottom (s=0) to top (s=1)
+    let localWidth = minShankWidth + (bandWidthMm - minShankWidth) * Math.pow(s, 1.15);
     let localWall = wallThicknessMm;
 
-    if (isSignet) {
-      const s = 0.5 * (1 + sinT); // 0 at bottom, 1 at top
-      const widthBlend =
-        signetShape === 'cushion'
-          ? Math.pow(s, 1.35)
-          : signetShape === 'round'
-            ? Math.pow(s, 1.8)
-            : Math.pow(s, 1.55);
-      const thickBlend = Math.pow(s, 2.0);
-      localWidth = bandWidthMm + Math.max(0, signetFaceWidthMm - bandWidthMm) * widthBlend;
+    if (isTapered) {
+      // Subtle top crown thickening for classic tapered jewelry band feel
+      localWall = wallThicknessMm * (0.94 + 0.22 * Math.pow(s, 1.4));
+    } else if (isCathedral) {
+      // Sweeping rising cathedral shoulders from mid-ring up to elevated top crown
+      const shoulderSweep = Math.pow(smoothstep(0.32, 1.0, s), 1.85);
+      localWall = wallThicknessMm + cathedralRise * shoulderSweep;
+      // Gently pinch width right at the elevated bridge/seat for classic cathedral grace
+      const bridgePinch = smoothstep(0.55, 1.0, s) * 0.22;
+      localWidth = Math.max(1.9, localWidth * (1 - bridgePinch));
+    } else if (isSignet) {
+      const widthExp =
+        signetShape === 'square' || signetShape === 'cushion' || signetShape === 'octagon'
+          ? 1.32
+          : signetShape === 'rectangle' || signetShape === 'flattop'
+            ? 1.25
+            : signetShape === 'round'
+              ? 1.75
+              : 1.5;
+      const widthBlend = Math.pow(s, widthExp);
+      const thickBlend = Math.pow(s, 1.9);
+      const targetFaceW = Math.max(bandWidthMm, signetFaceWidthMm);
+      // Taper cleanly from minShankWidth at bottom (s=0) up to targetFaceW at top (s=1)
+      localWidth = minShankWidth + (targetFaceW - minShankWidth) * widthBlend;
       localWall = wallThicknessMm + signetExtraHeight * thickBlend;
     }
 
@@ -255,9 +339,10 @@ function buildSingleRingGeometry(params, halfOnly) {
       wallThickness: localWall,
       bandWidth: localWidth,
       edgeRounding: edgeRoundingMm,
+      comfortFitMm,
       draftAngleDeg,
       halfOnly,
-      profileSamples,
+      profileSamples: localProfileSamples,
     });
 
     const ringSlice = [];
@@ -266,44 +351,49 @@ function buildSingleRingGeometry(params, halfOnly) {
       let x = r * cosT;
       let y = r * sinT;
 
-      if (isSignet && sinT > 0.15) {
-        // Apply flat bezel face sculpting only to outer-facing vertices (outside inner bore)
+      if (isCathedral && sinT > 0.72) {
+        const isOuter = r > innerRadius + wallThicknessMm * 0.45;
+        if (isOuter) {
+          // Subtle flat/gently beveled top seat on the cathedral crest
+          const ySeat = smin(y, cathedralTopY, 0.35);
+          if (ySeat < y) {
+            y = Math.max(innerRadius * sinT + 1.0, ySeat);
+          }
+        }
+      } else if (isSignet && sinT > 0.12) {
         const isOuter = r > innerRadius + wallThicknessMm * 0.42;
         if (isOuter) {
-          // Shape-specific gentle shoulder sculpting near top face
-          const faceHalfW = Math.max(bandWidthMm * 0.55, signetFaceWidthMm * 0.5);
-          const normZ = Math.abs(z) / Math.max(1e-4, faceHalfW);
-          const normX = Math.abs(x) / Math.max(1e-4, faceHalfW * 1.05);
-
-          if (signetShape === 'cushion') {
-            // Superellipse squircle shoulder boost before flat table cut
-            const sq = Math.pow(Math.pow(normX, 4) + Math.pow(normZ, 4), 0.25);
-            const boost = smoothstep(1.1, 0.65, sq) * 0.9 * smoothstep(0.35, 0.92, sinT);
-            r += boost;
-            x = r * cosT;
-            y = r * sinT;
-          } else if (signetShape === 'round') {
-            const rad = Math.hypot(normX * 1.08, normZ);
-            const boost = smoothstep(1.05, 0.62, rad) * 1.15 * smoothstep(0.35, 0.92, sinT);
-            r += boost;
-            x = r * cosT;
-            y = r * sinT;
+          if (signetShape === 'flattop') {
+            // Flat Top Plane: clean edge-to-edge architectural flat cut across the top
+            const filletK = clamp(edgeRoundingMm * 0.55, 0.12, 0.48);
+            const yClamped = smin(y, yTable, filletK);
+            if (yClamped < y) {
+              const minSafeY = innerRadius * sinT + 0.9;
+              y = Math.max(minSafeY, yClamped);
+            }
           } else {
-            // Oval: subtle fullness near face rim
-            const rad = Math.hypot(normX * 0.92, normZ);
-            const boost = smoothstep(1.12, 0.72, rad) * 0.65 * smoothstep(0.35, 0.92, sinT);
-            r += boost;
+            // Sculpted raised bezel boss matching the exact 2D geometric shape, sliced flat at Y = yTable
+            const faceHalfW = Math.max(bandWidthMm * 0.52, signetFaceWidthMm * 0.5);
+            const dShape = evalSignetFaceNorm(signetShape, x, z, faceHalfW);
+            const topMask = smoothstep(0.30, 0.88, sinT);
+            const isCrispGeom =
+              signetShape === 'octagon' || signetShape === 'square' || signetShape === 'rectangle';
+            const bossProfile = isCrispGeom
+              ? smoothstep(1.16, 0.92, dShape)
+              : smoothstep(1.18, 0.78, dShape);
+            const bossHeight = isCrispGeom ? 1.45 : 1.05;
+            r += bossProfile * bossHeight * topMask;
             x = r * cosT;
             y = r * sinT;
-          }
 
-          // Smoothly flatten top face onto Y = yTable (with crisp bezel bevel)
-          const filletK = clamp(edgeRoundingMm * 0.85, 0.18, 0.8);
-          const yClamped = smin(y, yTable, filletK);
-          // Only pull Y inward (never push outward) and keep clear of inner bore
-          if (yClamped < y) {
-            const minSafeY = innerRadius * sinT + 0.9;
-            y = Math.max(minSafeY, yClamped);
+            const filletK = isCrispGeom
+              ? clamp(edgeRoundingMm * 0.5, 0.12, 0.45)
+              : clamp(edgeRoundingMm * 0.8, 0.18, 0.75);
+            const yClamped = smin(y, yTable, filletK);
+            if (yClamped < y) {
+              const minSafeY = innerRadius * sinT + 0.9;
+              y = Math.max(minSafeY, yClamped);
+            }
           }
         }
       }
@@ -679,6 +769,7 @@ function buildSprueGeometry(params, ringGeo) {
     innerDiameterMm = 18.14,
     wallThicknessMm = 2.2,
     bandWidthMm = 5.5,
+    bottomTaperPct = 0,
     sprueStyle = 'bell',
     sprueDiameterMm = 3.5,
     sprueLengthMm = 14.0,
@@ -689,6 +780,7 @@ function buildSprueGeometry(params, ringGeo) {
   const halfOnly = patternMode !== 'full';
   const zMid = halfOnly ? 0 : 0.5 * (ringGeo.boundingBox.min.z + ringGeo.boundingBox.max.z);
   const rBottom = innerDiameterMm / 2 + wallThicknessMm;
+  const bottomShankWidth = Math.max(1.8, bandWidthMm * (1 - clamp(bottomTaperPct / 100, 0, 0.6)));
 
   return buildStyledSprue({
     style: sprueStyle,
@@ -700,7 +792,7 @@ function buildSprueGeometry(params, ringGeo) {
     sprueLengthMm,
     embedMm: Math.min(1.0, wallThicknessMm * 0.52),
     ringOuterRadiusMm: rBottom,
-    maxBandHalfWidthMm: bandWidthMm * 0.5,
+    maxBandHalfWidthMm: bottomShankWidth * 0.5,
     halfOnly,
   });
 }
