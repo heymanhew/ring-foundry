@@ -616,6 +616,21 @@
         <section class="viewport-wrap" id="viewport-wrap">
           <div id="viewport" class="viewport"></div>
 
+          <!-- Translucent 3D Navigation Legend -->
+          <div id="nav-legend" class="nav-legend" aria-label="3D navigation guide">
+            <span id="nav-legend-text">Drag: Rotate · Scroll: Zoom · Right-drag: Pan · Double-click: Center</span>
+            <button type="button" id="nav-legend-close" class="nav-legend-close" title="Hide navigation hint" aria-label="Hide navigation hint">×</button>
+          </div>
+
+          <!-- One-Thumb Floating 3D Quick-Nav Controls (Zoom, Center, Auto-Spin, Help) -->
+          <div class="quick-nav-stack" aria-label="3D quick navigation controls">
+            <button type="button" id="qnav-zoom-in" class="qnav-btn" title="Zoom in" aria-label="Zoom in">+</button>
+            <button type="button" id="qnav-zoom-out" class="qnav-btn" title="Zoom out" aria-label="Zoom out">−</button>
+            <button type="button" id="qnav-center" class="qnav-btn" title="Re-center &amp; fit model" aria-label="Re-center model">◎</button>
+            <button type="button" id="qnav-spin" class="qnav-btn" title="Toggle turntable auto-spin" aria-label="Toggle auto-spin">↻</button>
+            <button type="button" id="qnav-help" class="qnav-btn hidden" title="Show navigation hint" aria-label="Show navigation hint">?</button>
+          </div>
+
           <!-- Mobile-only Fullscreen 3D Toggle -->
           <button
             type="button"

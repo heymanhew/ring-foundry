@@ -333,6 +333,14 @@ const els = {
   // Viewport & Overlays
   viewportWrap: $('viewport-wrap'),
   viewport: $('viewport'),
+  navLegend: $('nav-legend'),
+  navLegendText: $('nav-legend-text'),
+  navLegendClose: $('nav-legend-close'),
+  qnavZoomIn: $('qnav-zoom-in'),
+  qnavZoomOut: $('qnav-zoom-out'),
+  qnavCenter: $('qnav-center'),
+  qnavSpin: $('qnav-spin'),
+  qnavHelp: $('qnav-help'),
   dragOverlay: $('drag-overlay'),
   draftLegend: $('draft-legend'),
   pullAxisGroup: $('pull-axis-group'),
@@ -397,12 +405,38 @@ rimLight.position.set(0, -35, -50);
 scene.add(rimLight);
 
 // Controls
+const isTouchDevice = () =>
+  window.matchMedia('(max-width: 900px)').matches ||
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0;
+
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.07;
+controls.dampingFactor = 0.08;
+controls.rotateSpeed = isTouchDevice() ? 0.72 : 0.9;
+controls.zoomSpeed = 0.95;
+controls.panSpeed = 0.85;
 controls.minDistance = 8;
 controls.maxDistance = 400;
+controls.autoRotate = false;
+controls.autoRotateSpeed = 2.0;
+controls.touches = {
+  ONE: THREE.TOUCH.ROTATE,
+  TWO: THREE.TOUCH.DOLLY_PAN,
+};
 controls.target.set(0, 3, 0);
+
+// Pause auto-spin cleanly whenever the user grabs the model manually
+let navLegendDismissed = false;
+function updateNavLegendVisibility() {
+  const isDraft = state.viewport.materialPreset === 'draft';
+  const showLegend = !navLegendDismissed && !isDraft;
+  els.navLegend.classList.toggle('hidden', !showLegend);
+  els.qnavHelp.classList.toggle('hidden', !navLegendDismissed || isDraft);
+  els.navLegendText.textContent = isTouchDevice()
+    ? '1-finger: Rotate · 2-finger: Zoom/Pan · Double-tap: Center'
+    : 'Drag: Rotate · Scroll: Zoom · Right-drag: Pan · Double-click: Center';
+}
 
 // Build-plate Grid (140mm x 140mm, 10mm / 1mm reference — covers 4.25" x 2.75" flask cleanly)
 const gridGroup = new THREE.Group();
@@ -743,6 +777,8 @@ function updateDisplayMesh(fitCamera = false) {
 
   if (fitCamera) {
     fitCameraToActiveMesh();
+  } else {
+    recenterCameraPreservingAngle();
   }
 }
 
@@ -832,28 +868,78 @@ function updateClippingPlane() {
   }
 }
 
-function fitCameraToActiveMesh(view = 'iso') {
-  if (!activeMesh) return;
+function getActiveWorldBounds() {
+  if (!activeMesh) return null;
   const worldBox = new THREE.Box3().setFromObject(activeMesh);
   if (viewerSprueMesh) {
     worldBox.expandByObject(viewerSprueMesh);
   }
+  const sphere = worldBox.getBoundingSphere(new THREE.Sphere());
   const size = worldBox.getSize(new THREE.Vector3());
   const center = worldBox.getCenter(new THREE.Vector3());
-  const maxDim = Math.max(size.x, size.y, size.z, 12);
-  const dist = maxDim * 2.15;
+  return { worldBox, sphere, size, center };
+}
 
-  controls.target.copy(center);
+/**
+ * Smoothly shifts OrbitControls target to the active model's visual center WITHOUT changing
+ * the user's current camera angle or zoom distance (used when switching between tabs!).
+ */
+function recenterCameraPreservingAngle() {
+  const bounds = getActiveWorldBounds();
+  if (!bounds) return;
+  const isMobile = window.matchMedia('(max-width: 900px)').matches;
+  const target = bounds.center.clone();
+  if (isMobile) {
+    // Slightly offset target downward so model sits centered above the bottom toolbar
+    target.y -= bounds.sphere.radius * 0.1;
+  }
+  const offset = camera.position.clone().sub(controls.target);
+  controls.target.copy(target);
+  camera.position.copy(target).add(offset);
+  controls.update();
+}
+
+function fitCameraToActiveMesh(view = 'iso') {
+  const bounds = getActiveWorldBounds();
+  if (!bounds) return;
+
+  const { sphere, size, center } = bounds;
+  const isMobile = window.matchMedia('(max-width: 900px)').matches;
+  const radius = Math.max(sphere.radius, 8);
+
+  // FOV-aware distance ensures model fits cleanly inside BOTH width and height on portrait phones & wide desktops
+  const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * Math.max(0.4, camera.aspect));
+  const minHalfFov = Math.min(vFovRad, hFovRad) * 0.5;
+  const padMult = isMobile ? 1.48 : 1.38;
+  const dist = Math.max(18, (radius / Math.sin(minHalfFov)) * padMult);
+
+  const target = center.clone();
+  if (isMobile && view !== 'top') {
+    // Nudge visual center slightly above the bottom toolbar on compact phone viewports
+    target.y -= radius * 0.12;
+  }
+  controls.target.copy(target);
 
   if (view === 'top') {
-    camera.position.set(center.x, center.y + dist, center.z + 0.01);
+    camera.position.set(target.x, target.y + dist, target.z + 0.01);
   } else if (view === 'front') {
-    camera.position.set(center.x, center.y + maxDim * 0.15, center.z + dist);
+    camera.position.set(target.x, target.y + Math.max(size.y, 8) * 0.12, target.z + dist);
   } else if (view === 'side') {
-    camera.position.set(center.x + dist, center.y + maxDim * 0.15, center.z);
+    camera.position.set(target.x + dist, target.y + Math.max(size.y, 8) * 0.12, target.z);
   } else {
-    camera.position.set(center.x + dist * 0.68, center.y + dist * 0.62, center.z + dist * 0.72);
+    // Balanced 3/4 showcase angle: clearly shows both ring bands and flat pendant reliefs
+    const dir = new THREE.Vector3(0.42, 0.82, 0.68).normalize();
+    camera.position.copy(target).addScaledVector(dir, dist);
   }
+  controls.update();
+}
+
+function zoomCameraByFactor(factor) {
+  const offset = camera.position.clone().sub(controls.target);
+  const nextLen = THREE.MathUtils.clamp(offset.length() * factor, controls.minDistance, controls.maxDistance);
+  offset.setLength(nextLen);
+  camera.position.copy(controls.target).add(offset);
   controls.update();
 }
 
@@ -1593,7 +1679,8 @@ function setMode(mode) {
       : 'Export STL';
   els.headerExportBtn.disabled = isViewer && !state.viewer.activeFileId;
 
-  updateDisplayMesh(true);
+  // Preserve the user's current viewing angle & zoom when switching between tabs!
+  updateDisplayMesh(false);
 }
 
 function exportActiveStl() {
@@ -1802,12 +1889,50 @@ function initUi() {
   els.mobileExpand3dBtn.addEventListener('click', () => {
     const expanded = els.workspace.classList.toggle('mobile-3d-expanded');
     els.mobileExpand3dBtn.textContent = expanded ? '⤡ Controls' : '⤢ Full 3D';
-    // Let grid reflow then refit viewport cleanly
+    // Let grid reflow cleanly without resetting the user's viewing angle
     requestAnimationFrame(() => {
       resizeViewport();
-      fitCameraToActiveMesh();
+      recenterCameraPreservingAngle();
     });
   });
+
+  // Translucent Navigation Legend & One-Thumb Quick-Nav Controls
+  updateNavLegendVisibility();
+  els.navLegendClose.addEventListener('click', () => {
+    navLegendDismissed = true;
+    updateNavLegendVisibility();
+  });
+  els.qnavHelp.addEventListener('click', () => {
+    navLegendDismissed = false;
+    updateNavLegendVisibility();
+  });
+  els.qnavZoomIn.addEventListener('click', () => zoomCameraByFactor(0.8));
+  els.qnavZoomOut.addEventListener('click', () => zoomCameraByFactor(1.25));
+  els.qnavCenter.addEventListener('click', () => fitCameraToActiveMesh('iso'));
+  els.qnavSpin.addEventListener('click', () => {
+    controls.autoRotate = !controls.autoRotate;
+    els.qnavSpin.classList.toggle('active', controls.autoRotate);
+  });
+
+  // Double-tap / double-click on 3D canvas re-centers & fits model cleanly
+  let lastTapTime = 0;
+  renderer.domElement.addEventListener('dblclick', () => {
+    if (!state.viewer.caliperActive) fitCameraToActiveMesh('iso');
+  });
+  renderer.domElement.addEventListener(
+    'touchend',
+    (e) => {
+      if (state.viewer.caliperActive || e.touches.length > 0 || e.changedTouches.length !== 1) return;
+      const now = Date.now();
+      if (now - lastTapTime < 300) {
+        fitCameraToActiveMesh('iso');
+        lastTapTime = 0;
+      } else {
+        lastTapTime = now;
+      }
+    },
+    { passive: true }
+  );
 
   // Mode Tabs
   els.tabCreator.addEventListener('click', () => setMode('creator'));
@@ -2337,6 +2462,7 @@ function initUi() {
     }
     const isDraft = state.viewport.materialPreset === 'draft';
     els.draftLegend.classList.toggle('hidden', !isDraft);
+    updateNavLegendVisibility();
     updateDisplayMesh(false);
   });
 
@@ -2419,6 +2545,7 @@ function resizeViewport() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
+  updateNavLegendVisibility();
 }
 
 const resizeObserver = new ResizeObserver(resizeViewport);
@@ -2434,7 +2561,7 @@ function animate() {
 initUi();
 rebuildFlaskOverlay();
 updateViewerAdjustReadouts();
-rebuildCreatorRing(true);
 resizeViewport();
+rebuildCreatorRing(true);
 animate();
 checkPreloadedFiles();

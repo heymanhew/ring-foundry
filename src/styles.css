@@ -694,6 +694,80 @@ input[type='range'] {
   display: none;
 }
 
+/* Translucent 3D Navigation Legend */
+.nav-legend {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 17, 21, 0.56);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: rgba(238, 241, 246, 0.84);
+  pointer-events: auto;
+  max-width: calc(100% - 120px);
+}
+
+.nav-legend-close {
+  border: none;
+  background: transparent;
+  color: rgba(238, 241, 246, 0.65);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.nav-legend-close:hover {
+  color: var(--text);
+}
+
+/* One-Thumb Floating Quick-Nav Controls (Zoom, Center, Turntable Spin) */
+.quick-nav-stack {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qnav-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(22, 25, 32, 0.68);
+  backdrop-filter: blur(6px);
+  color: rgba(238, 241, 246, 0.9);
+  font-size: 15px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.qnav-btn:hover {
+  background: rgba(34, 39, 50, 0.88);
+  border-color: var(--border-strong);
+  color: #fff;
+}
+
+.qnav-btn.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
 /* Floating Overlays */
 .viewport-toolbar {
   position: absolute;
@@ -1045,18 +1119,42 @@ input[type='range'] {
     align-items: center;
     gap: 4px;
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 8px;
+    right: 8px;
     z-index: 10;
-    background: rgba(22, 25, 32, 0.88);
+    background: rgba(22, 25, 32, 0.84);
     backdrop-filter: blur(8px);
     color: var(--text);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
-    padding: 6px 10px;
-    font-size: 11.5px;
+    padding: 5px 9px;
+    font-size: 11px;
     font-weight: 600;
     cursor: pointer;
+  }
+
+  .nav-legend {
+    top: 8px;
+    left: 8px;
+    font-size: 10.5px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    max-width: calc(100% - 102px);
+    line-height: 1.3;
+  }
+
+  .quick-nav-stack {
+    right: 8px;
+    top: auto;
+    bottom: 54px;
+    transform: none;
+    gap: 5px;
+  }
+
+  .qnav-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
   }
 
   .viewport-toolbar {
