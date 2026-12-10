@@ -57,10 +57,14 @@ export function createDraftAnalysisMaterial({
       void main() {
         #include <clipping_planes_fragment>
 
-        vec3 n = normalize(vLocalNormal);
+        // Compute true geometric triangle face normal (avoids smoothed-normal bleed across sharp 90° parting edges)
+        vec3 geoN = cross(dFdx(vLocalPos), dFdy(vLocalPos));
+        vec3 n = length(geoN) > 1e-8 ? normalize(geoN) : normalize(vLocalNormal);
+        if (!gl_FrontFacing) n = -n;
+
         float coord = dot(vLocalPos, uPullAxis);
         // Symmetric two-part flask: above parting plane pulls along +uPullAxis, below along -uPullAxis
-        float sideSign = coord >= uPartingCoord ? 1.0 : -1.0;
+        float sideSign = coord >= (uPartingCoord - 0.02) ? 1.0 : -1.0;
         float draftDot = dot(n, uPullAxis * sideSign);
 
         vec3 goodColor = vec3(0.18, 0.72, 0.45);     // Emerald: clean positive draft
