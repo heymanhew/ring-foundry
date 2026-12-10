@@ -2360,6 +2360,9 @@ function initUi() {
 // Load any CLI-preloaded STL files from server.mjs (if present)
 // ---------------------------------------------------------------------------
 async function checkPreloadedFiles() {
+  // Only query the local Node server endpoint when running locally
+  const host = window.location.hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost') return;
   try {
     const res = await fetch('/api/preloaded');
     if (!res.ok) return;
