@@ -881,18 +881,13 @@ function getActiveWorldBounds() {
 }
 
 /**
- * Smoothly shifts OrbitControls target to the active model's visual center WITHOUT changing
- * the user's current camera angle or zoom distance (used when switching between tabs!).
+ * Smoothly shifts OrbitControls target to the active model's exact geometric center WITHOUT changing
+ * the user's current camera angle or zoom distance (used when switching between tabs or profiles!).
  */
 function recenterCameraPreservingAngle() {
   const bounds = getActiveWorldBounds();
   if (!bounds) return;
-  const isMobile = window.matchMedia('(max-width: 900px)').matches;
   const target = bounds.center.clone();
-  if (isMobile) {
-    // Slightly offset target downward so model sits centered above the bottom toolbar
-    target.y -= bounds.sphere.radius * 0.1;
-  }
   const offset = camera.position.clone().sub(controls.target);
   controls.target.copy(target);
   camera.position.copy(target).add(offset);
@@ -907,18 +902,15 @@ function fitCameraToActiveMesh(view = 'iso') {
   const isMobile = window.matchMedia('(max-width: 900px)').matches;
   const radius = Math.max(sphere.radius, 8);
 
-  // FOV-aware distance ensures model fits cleanly inside BOTH width and height on portrait phones & wide desktops
+  // FOV-aware distance ensures model fits cleanly inside BOTH width and height on phones & desktops
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
   const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * Math.max(0.4, camera.aspect));
   const minHalfFov = Math.min(vFovRad, hFovRad) * 0.5;
-  const padMult = isMobile ? 1.48 : 1.38;
+  const padMult = isMobile ? 1.55 : 1.42;
   const dist = Math.max(18, (radius / Math.sin(minHalfFov)) * padMult);
 
+  // Always lock OrbitControls target to the exact center of the model so zooming & orbiting stay centered
   const target = center.clone();
-  if (isMobile && view !== 'top') {
-    // Nudge visual center slightly above the bottom toolbar on compact phone viewports
-    target.y -= radius * 0.12;
-  }
   controls.target.copy(target);
 
   if (view === 'top') {
@@ -928,8 +920,8 @@ function fitCameraToActiveMesh(view = 'iso') {
   } else if (view === 'side') {
     camera.position.set(target.x + dist, target.y + Math.max(size.y, 8) * 0.12, target.z);
   } else {
-    // Balanced 3/4 showcase angle: clearly shows both ring bands and flat pendant reliefs
-    const dir = new THREE.Vector3(0.42, 0.82, 0.68).normalize();
+    // Preferred front-elevated 3/4 perspective (~44° elevation, ~13° azimuth) focused dead-center on model
+    const dir = new THREE.Vector3(0.16, 0.70, 0.70).normalize();
     camera.position.copy(target).addScaledVector(dir, dist);
   }
   controls.update();
