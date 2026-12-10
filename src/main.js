@@ -416,6 +416,8 @@ controls.dampingFactor = 0.08;
 controls.rotateSpeed = isTouchDevice() ? 0.72 : 0.9;
 controls.zoomSpeed = 0.95;
 controls.panSpeed = 0.85;
+controls.enablePan = !isTouchDevice(); // On mobile, keep 2-finger pinch pure zoom toward model center (no pan drift!)
+controls.zoomToCursor = false;
 controls.minDistance = 8;
 controls.maxDistance = 400;
 controls.autoRotate = false;
@@ -431,10 +433,13 @@ let navLegendDismissed = false;
 function updateNavLegendVisibility() {
   const isDraft = state.viewport.materialPreset === 'draft';
   const showLegend = !navLegendDismissed && !isDraft;
+  const mobile = isTouchDevice();
+  controls.enablePan = !mobile;
+  controls.rotateSpeed = mobile ? 0.72 : 0.9;
   els.navLegend.classList.toggle('hidden', !showLegend);
   els.qnavHelp.classList.toggle('hidden', !navLegendDismissed || isDraft);
-  els.navLegendText.textContent = isTouchDevice()
-    ? '1-finger: Rotate · 2-finger: Zoom/Pan · Double-tap: Center'
+  els.navLegendText.textContent = mobile
+    ? '1-finger: Rotate · 2-finger pinch: Zoom · Double-tap: Center'
     : 'Drag: Rotate · Scroll: Zoom · Right-drag: Pan · Double-click: Center';
 }
 
@@ -2579,7 +2584,7 @@ function resizeViewport() {
   if (w === 0 || h === 0) return;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false);
+  renderer.setSize(w, h, true);
   updateNavLegendVisibility();
 }
 
