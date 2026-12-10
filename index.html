@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
@@ -14,7 +18,7 @@
           <div class="brand-mark" aria-hidden="true">◎</div>
           <div>
             <h1>Ring Foundry Studio</h1>
-            <p class="brand-sub">Sand-Casting Pattern Creator &amp; Linux STL Inspector</p>
+            <p class="brand-sub">Sand-Casting Pattern Creator &amp; STL Inspector</p>
           </div>
         </div>
 
@@ -26,7 +30,7 @@
             Pendant Creator
           </button>
           <button id="tab-viewer" class="mode-tab" role="tab" aria-selected="false">
-            STL Viewer &amp; Inspector
+            STL Inspector
             <span id="loaded-count-badge" class="badge hidden">0</span>
           </button>
         </nav>
@@ -41,7 +45,7 @@
       </header>
 
       <!-- Main Workspace -->
-      <main class="workspace">
+      <main class="workspace" id="workspace">
         <!-- Left Control Sidebar -->
         <aside class="sidebar sidebar-left">
           <!-- MODE 1: RING PATTERN CREATOR -->
@@ -612,6 +616,17 @@
         <section class="viewport-wrap" id="viewport-wrap">
           <div id="viewport" class="viewport"></div>
 
+          <!-- Mobile-only Fullscreen 3D Toggle -->
+          <button
+            type="button"
+            id="mobile-expand-3d-btn"
+            class="mobile-expand-btn"
+            title="Expand 3D view"
+            aria-label="Toggle fullscreen 3D view"
+          >
+            ⤢ Full 3D
+          </button>
+
           <!-- Global Drag Overlay -->
           <div id="drag-overlay" class="drag-overlay hidden">
             <div class="drag-overlay-box">
@@ -688,6 +703,16 @@
             </div>
           </div>
         </section>
+
+        <!-- Mobile-only Drawer Switcher (Design vs Specs & Weights) -->
+        <div id="mobile-drawer-tabs" class="mobile-drawer-tabs" role="tablist" aria-label="Mobile panel view">
+          <button type="button" class="mobile-drawer-tab active" data-mpanel="controls" aria-selected="true">
+            Design Controls
+          </button>
+          <button type="button" class="mobile-drawer-tab" data-mpanel="specs" aria-selected="false">
+            Specs, Weights &amp; Flask
+          </button>
+        </div>
 
         <!-- Right Foundry Metrics Sidebar -->
         <aside class="sidebar sidebar-right">

@@ -38,6 +38,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* Top Bar */
@@ -685,6 +686,12 @@ input[type='range'] {
 
 .viewport canvas {
   display: block;
+  touch-action: none;
+}
+
+.mobile-expand-btn,
+.mobile-drawer-tabs {
+  display: none;
 }
 
 /* Floating Overlays */
@@ -949,12 +956,221 @@ input[type='range'] {
   }
 }
 
-@media (max-width: 880px) {
-  .workspace {
-    grid-template-columns: 1fr;
-    grid-template-rows: 46vh 1fr;
+/* Automatic Touch-Optimized Mobile & Tablet Layout */
+@media (max-width: 900px) {
+  html,
+  body {
+    font-size: 14px;
+    -webkit-tap-highlight-color: transparent;
   }
+
+  .topbar {
+    height: auto;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    column-gap: 8px;
+  }
+
+  .brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+
+  .brand h1 {
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar-actions .btn {
+    padding: 6px 10px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+
+  .mode-tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 3px;
+  }
+
+  .mode-tab {
+    justify-content: center;
+    padding: 7px 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: 42dvh auto 1fr;
+    min-height: 0;
+  }
+
+  .workspace.mobile-3d-expanded {
+    grid-template-rows: 1fr 0px 0px;
+  }
+
+  .workspace.mobile-3d-expanded .mobile-drawer-tabs,
+  .workspace.mobile-3d-expanded .sidebar {
+    display: none !important;
+  }
+
+  .viewport-wrap {
+    order: 1;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mobile-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 10;
+    background: rgba(22, 25, 32, 0.88);
+    backdrop-filter: blur(8px);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .viewport-toolbar {
+    bottom: 8px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    max-width: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 4px 6px;
+    gap: 5px;
+  }
+
+  .viewport-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .toolbar-group {
+    flex-shrink: 0;
+  }
+
+  .tb-btn {
+    padding: 6px 9px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .floating-card.top-left {
+    top: 10px;
+    left: 10px;
+    width: 185px;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+
+  .floating-pill {
+    top: 46px;
+    font-size: 11px;
+    padding: 5px 11px;
+    max-width: calc(100% - 20px);
+    text-align: center;
+  }
+
+  .mobile-drawer-tabs {
+    order: 2;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .mobile-drawer-tab {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-muted);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font);
+  }
+
+  .mobile-drawer-tab.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent-strong);
+  }
+
+  .sidebar {
+    order: 3;
+    border: none;
+    padding: 10px 10px calc(22px + env(safe-area-inset-bottom, 0px));
+    -webkit-overflow-scrolling: touch;
+  }
+
   .sidebar-right {
     display: none;
+  }
+
+  .workspace.mobile-show-specs .sidebar-left {
+    display: none;
+  }
+
+  .workspace.mobile-show-specs .sidebar-right {
+    display: flex;
+  }
+
+  /* Touch-friendly controls & prevent iOS auto-zoom on input focus */
+  input[type='range'] {
+    height: 28px;
+    margin: 4px 0;
+  }
+
+  .select-input,
+  .num-input {
+    font-size: 16px;
+    padding: 8px 10px;
+  }
+
+  .btn,
+  .profile-btn,
+  .shape-btn,
+  .seg-btn {
+    min-height: 36px;
+  }
+
+  .btn-mini {
+    min-height: 30px;
   }
 }

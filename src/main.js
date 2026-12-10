@@ -170,6 +170,9 @@ const state = {
 const $ = (id) => document.getElementById(id);
 
 const els = {
+  workspace: $('workspace'),
+  mobileExpand3dBtn: $('mobile-expand-3d-btn'),
+  mobileDrawerTabs: $('mobile-drawer-tabs'),
   tabCreator: $('tab-creator'),
   tabPendant: $('tab-pendant'),
   tabViewer: $('tab-viewer'),
@@ -1782,6 +1785,29 @@ function initUi() {
     els.pendantBailGroup.appendChild(btn);
   }
   els.pendantBailDesc.textContent = PENDANT_BAILS[0].description;
+
+  // Mobile Drawer Tabs & Fullscreen 3D Toggle
+  els.mobileDrawerTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mpanel]');
+    if (!btn) return;
+    const showSpecs = btn.dataset.mpanel === 'specs';
+    els.workspace.classList.toggle('mobile-show-specs', showSpecs);
+    for (const b of els.mobileDrawerTabs.querySelectorAll('.mobile-drawer-tab')) {
+      const active = b === btn;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    }
+  });
+
+  els.mobileExpand3dBtn.addEventListener('click', () => {
+    const expanded = els.workspace.classList.toggle('mobile-3d-expanded');
+    els.mobileExpand3dBtn.textContent = expanded ? '⤡ Controls' : '⤢ Full 3D';
+    // Let grid reflow then refit viewport cleanly
+    requestAnimationFrame(() => {
+      resizeViewport();
+      fitCameraToActiveMesh();
+    });
+  });
 
   // Mode Tabs
   els.tabCreator.addEventListener('click', () => setMode('creator'));
