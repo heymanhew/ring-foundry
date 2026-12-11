@@ -551,7 +551,18 @@
               </div>
 
               <div class="sub-card mt-10">
-                <label class="check-row">
+                <div id="viewer-sprue-detected-banner" class="sprue-detected-banner hidden">
+                  <div class="control-row">
+                    <strong>Existing Sprue Detected ✓</strong>
+                  </div>
+                  <p id="viewer-sprue-detected-msg" class="hint-text mt-4"></p>
+                  <label class="inline-toggle mt-6">
+                    <input id="viewer-sprue-override" type="checkbox" />
+                    <span>Override &amp; allow adding another sprue</span>
+                  </label>
+                </div>
+
+                <label id="viewer-sprue-toggle-row" class="check-row">
                   <input id="viewer-include-sprue" type="checkbox" />
                   <span>Attach Pouring Sprue to STL</span>
                 </label>

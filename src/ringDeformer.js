@@ -565,3 +565,197 @@ export function deformRingGeometry(sourceGeometry, boreInfo, params = {}) {
 
   return geo;
 }
+
+/**
+ * Inspects an imported STL BufferGeometry (along with its detected `boreInfo`) to determine
+ * whether the model ALREADY has a pouring sprue attached.
+ *
+ * - For rings (`boreInfo.detected === true`): checks radial outer extent across 36 angular bins
+ *   around the finger-hole center. Plain rings (even heavy 8mm Signet or tall Cathedral crowns)
+ *   stay within ~5.5 mm of the median outer shank radius, whereas sprued rings protrude >= 6.8 mm
+ *   with a narrower stalk/neck cross-section along one side.
+ * - For non-rings / pendants (`boreInfo.detected === false`): checks for a sustained narrow stalk
+ *   (>= 8 mm long at < 48% of main body width) extending from either end of the longest axis.
+ */
+export function detectExistingSprue(geometry, boreInfo) {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const pos = geometry.getAttribute('position');
+
+  const axisLabelFromVec = (vec) => {
+    const ax = Math.abs(vec.x);
+    const ay = Math.abs(vec.y);
+    const az = Math.abs(vec.z);
+    if (az >= ax && az >= ay) return vec.z >= 0 ? '+Z' : '-Z';
+    if (ay >= ax && ay >= az) return vec.y >= 0 ? '+Y' : '-Y';
+    return vec.x >= 0 ? '+X' : '-X';
+  };
+
+  if (boreInfo && boreInfo.detected) {
+    const { basis, centerU, centerV } = boreInfo;
+    const bins = 36;
+    const binMaxR = new Float64Array(bins).fill(0);
+
+    const coords = [0, 0, 0];
+    for (let i = 0; i < pos.count; i++) {
+      coords[0] = pos.getX(i);
+      coords[1] = pos.getY(i);
+      coords[2] = pos.getZ(i);
+      const du = coords[basis.uIdx] - centerU;
+      const dv = coords[basis.vIdx] - centerV;
+      const r = Math.hypot(du, dv);
+      const ang = Math.atan2(dv, du);
+      const bIdx = Math.floor(((ang + Math.PI) / (2 * Math.PI)) * bins) % bins;
+      if (r > binMaxR[bIdx]) binMaxR[bIdx] = r;
+    }
+
+    const valid = [];
+    let peakBin = 0;
+    let peakR = 0;
+    for (let b = 0; b < bins; b++) {
+      if (binMaxR[b] > 0) {
+        valid.push(binMaxR[b]);
+        if (binMaxR[b] > peakR) {
+          peakR = binMaxR[b];
+          peakBin = b;
+        }
+      }
+    }
+
+    if (valid.length >= 12) {
+      valid.sort((a, b) => a - b);
+      // Lower-median (~40th percentile) represents the true normal side shank radius
+      // even on heavy signet rings where the top half flares outward
+      const shankOuterR = valid[Math.floor(valid.length * 0.4)];
+      const protrusionMm = peakR - shankOuterR;
+
+      if (protrusionMm >= 6.8) {
+        const peakAng = ((peakBin + 0.5) / bins) * 2 * Math.PI - Math.PI;
+        const dirU = Math.cos(peakAng);
+        const dirV = Math.sin(peakAng);
+
+        // Measure lateral neck width in the mid-stalk zone (25%..72% along protrusion beyond shank)
+        const neckMinProj = shankOuterR + Math.max(2.0, protrusionMm * 0.25);
+        const neckMaxProj = shankOuterR + protrusionMm * 0.72;
+        let minLat = Infinity;
+        let maxLat = -Infinity;
+        let stalkVerts = 0;
+
+        for (let i = 0; i < pos.count; i++) {
+          coords[0] = pos.getX(i);
+          coords[1] = pos.getY(i);
+          coords[2] = pos.getZ(i);
+          const du = coords[basis.uIdx] - centerU;
+          const dv = coords[basis.vIdx] - centerV;
+          const along = du * dirU + dv * dirV;
+          if (along >= neckMinProj && along <= neckMaxProj) {
+            const lat = -du * dirV + dv * dirU;
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+            stalkVerts++;
+          }
+        }
+
+        const neckWidth = stalkVerts >= 6 ? maxLat - minLat : Infinity;
+        // Genuine sprue stalk is noticeably narrower than the ring's outer diameter
+        if (stalkVerts >= 6 && neckWidth < shankOuterR * 1.55) {
+          const dir3D = new THREE.Vector3()
+            .addScaledVector(basis.uVec, dirU)
+            .addScaledVector(basis.vVec, dirV)
+            .normalize();
+          return {
+            detected: true,
+            lengthMm: protrusionMm,
+            side: axisLabelFromVec(dir3D),
+            reason: `Stalk extending ~${protrusionMm.toFixed(1)} mm on ${axisLabelFromVec(dir3D)}`,
+          };
+        }
+      }
+    }
+
+    return { detected: false, lengthMm: 0, side: null, reason: null };
+  }
+
+  // Fallback for non-ring shapes (e.g., imported sprued pendants):
+  // Inspect cross-sectional width profile along the longest bounding-box axis
+  const dims = [
+    box.max.x - box.min.x,
+    box.max.y - box.min.y,
+    box.max.z - box.min.z,
+  ];
+  const order = [0, 1, 2].sort((a, b) => dims[b] - dims[a]);
+  const longIdx = order[0];
+  const wideIdx = order[1];
+  const spanLong = dims[longIdx];
+  const spanWide = dims[wideIdx];
+
+  if (spanLong >= 26 && spanWide >= 10) {
+    const slices = 24;
+    const minL = [box.min.x, box.min.y, box.min.z][longIdx];
+    const sliceMinW = new Float64Array(slices).fill(Infinity);
+    const sliceMaxW = new Float64Array(slices).fill(-Infinity);
+    const coords = [0, 0, 0];
+
+    for (let i = 0; i < pos.count; i++) {
+      coords[0] = pos.getX(i);
+      coords[1] = pos.getY(i);
+      coords[2] = pos.getZ(i);
+      const sIdx = clamp(Math.floor(((coords[longIdx] - minL) / spanLong) * slices), 0, slices - 1);
+      const wVal = coords[wideIdx];
+      if (wVal < sliceMinW[sIdx]) sliceMinW[sIdx] = wVal;
+      if (wVal > sliceMaxW[sIdx]) sliceMaxW[sIdx] = wVal;
+    }
+
+    const widths = Array.from({ length: slices }, (_, k) =>
+      Number.isFinite(sliceMinW[k]) ? sliceMaxW[k] - sliceMinW[k] : 0
+    );
+    const sliceLen = spanLong / slices;
+
+    // Check both ends (low end = index 0 upward, high end = index slices-1 downward)
+    // A pouring sprue at an end has a narrow neck (< 42% of body width) sustained over >= 7.5 mm
+    const checkEnd = (fromLow) => {
+      let narrowRun = 0;
+      let narrowLen = 0;
+      const tipW = fromLow ? widths[0] : widths[slices - 1];
+      const nextW = fromLow ? widths[1] : widths[slices - 2];
+      let minNeckW = Infinity;
+
+      for (let step = 0; step < Math.floor(slices * 0.48); step++) {
+        const k = fromLow ? step : slices - 1 - step;
+        const w = widths[k];
+        if (w < spanWide * 0.45 && w > 0.5) {
+          narrowRun++;
+          narrowLen += sliceLen;
+          if (step >= 2 && w < minNeckW) minNeckW = w;
+        } else if (step <= 1 && w < spanWide * 0.62) {
+          // Pouring funnel cup at the very tip can be wider than the neck
+          narrowLen += sliceLen;
+        } else {
+          break;
+        }
+      }
+      // A true pouring sprue ends in a FLAT pouring cup (widest right at slice 0: tipW >= nextW * 0.94)
+      // whereas a rounded bail tab or teardrop tip tapers smaller at slice 0 (tipW < nextW)
+      const hasPouringCup =
+        Number.isFinite(minNeckW) && tipW >= nextW * 0.94 && tipW > minNeckW * 1.18;
+      if ((hasPouringCup && narrowLen >= 9.0 && narrowRun >= 3) || (narrowLen >= 11.5 && narrowRun >= 5)) {
+        const dirVec = new THREE.Vector3();
+        dirVec.setComponent(longIdx, fromLow ? -1 : 1);
+        return {
+          detected: true,
+          lengthMm: narrowLen,
+          side: axisLabelFromVec(dirVec),
+          reason: `Stalk extending ~${narrowLen.toFixed(1)} mm on ${axisLabelFromVec(dirVec)}`,
+        };
+      }
+      return null;
+    };
+
+    const lowHit = checkEnd(true);
+    if (lowHit) return lowHit;
+    const highHit = checkEnd(false);
+    if (highHit) return highHit;
+  }
+
+  return { detected: false, lengthMm: 0, side: null, reason: null };
+}

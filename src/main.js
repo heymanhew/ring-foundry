@@ -24,7 +24,7 @@ import {
   PENDANT_BAILS,
   generatePendantPatternGeometry,
 } from './pendantGeometry.js';
-import { detectRingBore, deformRingGeometry } from './ringDeformer.js';
+import { detectRingBore, deformRingGeometry, detectExistingSprue } from './ringDeformer.js';
 import {
   parseStlArrayBuffer,
   analyzeGeometry,
@@ -104,6 +104,7 @@ const state = {
     alloyId: 'silver925',
     shrinkagePct: 1.8,
     includeSprue: false,
+    overrideSprueLock: false,
     sprueStyle: 'bell',
     sprueDiameterMm: 3.5,
     sprueLengthMm: 14.0,
@@ -140,6 +141,7 @@ const state = {
       draftDeg: 0.0,
     },
     includeSprue: false,
+    overrideSprueLock: false,
     sprueStyle: 'bell',
     sprueSide: '-y',
     sprueDiameterMm: 3.5,
@@ -315,6 +317,10 @@ const els = {
   deformDraftVal: $('deform-draft-val'),
   viewerScaleSlider: $('viewer-scale-slider'),
   viewerScaleVal: $('viewer-scale-val'),
+  viewerSprueDetectedBanner: $('viewer-sprue-detected-banner'),
+  viewerSprueDetectedMsg: $('viewer-sprue-detected-msg'),
+  viewerSprueOverride: $('viewer-sprue-override'),
+  viewerSprueToggleRow: $('viewer-sprue-toggle-row'),
   viewerIncludeSprue: $('viewer-include-sprue'),
   viewerSprueOptions: $('viewer-sprue-options'),
   viewerSprueStyle: $('viewer-sprue-style'),
@@ -1164,8 +1170,9 @@ async function loadStlFiles(fileList) {
 function addStlBuffer(name, arrayBuffer, sizeBytes = arrayBuffer.byteLength) {
   const geometry = parseStlArrayBuffer(arrayBuffer);
   const boreInfo = detectRingBore(geometry, 'auto');
+  const existingSprue = detectExistingSprue(geometry, boreInfo);
   const id = `stl-${nextFileId++}`;
-  state.viewer.files.push({ id, name, geometry, sizeBytes, boreInfo });
+  state.viewer.files.push({ id, name, geometry, sizeBytes, boreInfo, existingSprue });
   state.viewer.activeFileId = id;
   resetViewerAdjustments();
   clearCaliper();
@@ -1247,6 +1254,8 @@ function resetViewerAdjustments() {
 
   const f = getActiveViewerFile();
   const d = state.viewer.deform;
+  state.viewer.overrideSprueLock = false;
+  els.viewerSprueOverride.checked = false;
   d.forcedBoreAxis = 'auto';
   d.sizeTouched = false;
   d.shrinkPct = 0.0;
@@ -1259,6 +1268,7 @@ function resetViewerAdjustments() {
 
   if (f) {
     f.boreInfo = detectRingBore(f.geometry, 'auto');
+    f.existingSprue = detectExistingSprue(f.geometry, f.boreInfo);
     const approxUs = clampUsSize(diameterMmToUsSize(f.boreInfo.innerDiameterMm));
     d.targetUsSize = approxUs;
     els.deformUsSize.value = String(approxUs);
@@ -1275,8 +1285,32 @@ function resetViewerAdjustments() {
   els.deformComfortMm.value = '0';
   els.deformDraftDeg.value = '0';
 
+  syncViewerSprueLock();
   rebuildViewerWorkingGeometry();
   updateViewerAdjustReadouts();
+}
+
+function syncViewerSprueLock() {
+  const f = getActiveViewerFile();
+  const sp = f?.existingSprue;
+  const detected = Boolean(sp?.detected);
+  const locked = detected && !state.viewer.overrideSprueLock;
+
+  els.viewerSprueDetectedBanner.classList.toggle('hidden', !detected);
+  if (detected) {
+    els.viewerSprueDetectedMsg.textContent = state.viewer.overrideSprueLock
+      ? `${sp.reason} (manual override enabled).`
+      : `${sp.reason} — adding an extra sprue is disabled.`;
+  }
+
+  els.viewerIncludeSprue.disabled = locked;
+  els.viewerSprueToggleRow.classList.toggle('disabled', locked);
+
+  if (locked) {
+    state.viewer.includeSprue = false;
+    els.viewerIncludeSprue.checked = false;
+    els.viewerSprueOptions.classList.add('hidden');
+  }
 }
 
 function clampUsSize(us) {
@@ -1621,6 +1655,13 @@ function updateMetricsUI(geometry, scale) {
       });
     }
   } else {
+    const activeFile = getActiveViewerFile();
+    if (activeFile?.existingSprue?.detected) {
+      checks.push({
+        cls: 'ok',
+        text: `Existing pouring sprue detected (${activeFile.existingSprue.reason}) — extra sprue disabled to prevent double-spruing.`,
+      });
+    }
     if (state.viewer.includeSprue) {
       const styleLabel = els.viewerSprueStyle.selectedOptions[0]?.textContent || state.viewer.sprueStyle;
       checks.push({
@@ -2352,6 +2393,8 @@ function initUi() {
     const f = getActiveViewerFile();
     if (f) {
       f.boreInfo = detectRingBore(f.geometry, state.viewer.deform.forcedBoreAxis);
+      f.existingSprue = detectExistingSprue(f.geometry, f.boreInfo);
+      syncViewerSprueLock();
       if (!state.viewer.deform.sizeTouched) {
         const approxUs = clampUsSize(diameterMmToUsSize(f.boreInfo.innerDiameterMm));
         state.viewer.deform.targetUsSize = approxUs;
@@ -2442,10 +2485,17 @@ function initUi() {
   };
   updateViewerSprueReadouts();
 
+  els.viewerSprueOverride.addEventListener('change', () => {
+    state.viewer.overrideSprueLock = els.viewerSprueOverride.checked;
+    syncViewerSprueLock();
+    if (state.mode === 'viewer') updateDisplayMesh(false);
+  });
+
   els.viewerIncludeSprue.addEventListener('change', () => {
+    if (els.viewerIncludeSprue.disabled) return;
     state.viewer.includeSprue = els.viewerIncludeSprue.checked;
     updateViewerSprueReadouts();
-    if (state.mode === 'viewer') updateDisplayMesh(true);
+    if (state.mode === 'viewer') updateDisplayMesh(false);
   });
 
   els.viewerSprueStyle.addEventListener('change', () => {

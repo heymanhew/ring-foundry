@@ -670,6 +670,24 @@ input[type='range'] {
   color: var(--good);
 }
 
+.sprue-detected-banner {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(52, 199, 123, 0.11);
+  border: 1px solid rgba(52, 199, 123, 0.38);
+}
+
+.sprue-detected-banner strong {
+  color: var(--good);
+  font-size: 12px;
+}
+
+.check-row.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Viewport */
 .viewport-wrap {
   position: relative;
