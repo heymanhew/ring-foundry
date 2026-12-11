@@ -293,6 +293,9 @@ const els = {
   clipSliderWrap: $('clip-slider-wrap'),
   clipSlider: $('clip-slider'),
   clipVal: $('clip-val'),
+  viewerRotateGroup: $('viewer-rotate-group'),
+  viewerLayFlatBtn: $('viewer-lay-flat-btn'),
+  viewerStandUpBtn: $('viewer-stand-up-btn'),
   viewerResetAdjBtn: $('viewer-reset-adj-btn'),
   scaleModeGroup: $('scale-mode-group'),
   scaleDeformPanel: $('scale-deform-panel'),
@@ -1084,6 +1087,7 @@ function rebuildCreatorRing(fitCamera = false) {
   });
 
   if (state.mode === 'creator') {
+    setPullAxisUI(!isSplitMode && effectiveOrient === 'upright' ? 'y' : 'z');
     updateDisplayMesh(fitCamera);
   }
 }
@@ -1141,6 +1145,7 @@ function rebuildPendant(fitCamera = false) {
   });
 
   if (state.mode === 'pendant') {
+    setPullAxisUI(p.includeSprue && p.printOrientation === 'upright' ? 'y' : 'z');
     updateDisplayMesh(fitCamera);
   }
 }
@@ -1248,6 +1253,63 @@ function renderFileList() {
   }
 }
 
+function setPullAxisUI(axis) {
+  state.viewport.pullAxis = axis;
+  for (const b of els.pullAxisGroup.querySelectorAll('.seg-btn')) {
+    b.classList.toggle('active', b.dataset.pull === axis);
+  }
+}
+
+/**
+ * Picks the cleanest sand-casting pull axis ('z' | 'y' | 'x') for an imported STL.
+ * Prefers the detected ring bore axis (since rings always pull cleanly along their bore axis),
+ * otherwise evaluates all 3 axes and selects the one with the lowest undercut percentage.
+ */
+function pickBestPullAxisForViewerFile(file) {
+  if (!file) return 'z';
+  if (file.boreInfo?.detected) {
+    return file.boreInfo.boreAxis;
+  }
+  let bestAxis = 'z';
+  let bestPct = Infinity;
+  for (const ax of ['z', 'y', 'x']) {
+    const res = auditMeshUndercuts(file.geometry, { pullAxis: ax, singleSided: false });
+    if (res.undercutPct < bestPct) {
+      bestPct = res.undercutPct;
+      bestAxis = ax;
+    }
+  }
+  return bestAxis;
+}
+
+function rotateActiveViewerFile(rotFn) {
+  const f = getActiveViewerFile();
+  if (!f) return;
+  rotFn(f.geometry);
+  f.geometry.computeBoundingBox();
+  const b = f.geometry.boundingBox;
+  const cx = 0.5 * (b.min.x + b.max.x);
+  const cy = 0.5 * (b.min.y + b.max.y);
+  f.geometry.translate(-cx, -cy, -b.min.z);
+  f.geometry.computeBoundingBox();
+  f.geometry.computeBoundingSphere();
+  f.geometry.computeVertexNormals();
+
+  // Re-detect bore, sprue, and cleanest pull axis in the new orientation
+  f.boreInfo = detectRingBore(f.geometry, 'auto');
+  f.existingSprue = detectExistingSprue(f.geometry, f.boreInfo);
+  state.viewer.deform.forcedBoreAxis = 'auto';
+  for (const btn of els.boreAxisGroup.querySelectorAll('.seg-btn')) {
+    btn.classList.toggle('active', btn.dataset.baxis === 'auto');
+  }
+  setPullAxisUI(pickBestPullAxisForViewerFile(f));
+  syncViewerSprueLock();
+  clearCaliper();
+  rebuildViewerWorkingGeometry();
+  updateViewerAdjustReadouts();
+  updateDisplayMesh(false);
+}
+
 function resetViewerAdjustments() {
   state.viewer.scaleFactor = 1.0;
   els.viewerScaleSlider.value = '100';
@@ -1269,6 +1331,7 @@ function resetViewerAdjustments() {
   if (f) {
     f.boreInfo = detectRingBore(f.geometry, 'auto');
     f.existingSprue = detectExistingSprue(f.geometry, f.boreInfo);
+    setPullAxisUI(pickBestPullAxisForViewerFile(f));
     const approxUs = clampUsSize(diameterMmToUsSize(f.boreInfo.innerDiameterMm));
     d.targetUsSize = approxUs;
     els.deformUsSize.value = String(approxUs);
@@ -1551,9 +1614,26 @@ function updateMetricsUI(geometry, scale) {
       text: `Undercut audit: ${undercut.undercutPct.toFixed(1)}% along ${auditAxis.toUpperCase()} — clean sand pull ✓`,
     });
   } else {
+    // Also check if another pull axis is cleaner and hint the user directly
+    let altHint = '';
+    if (state.mode === 'viewer') {
+      let bestAltAx = auditAxis;
+      let bestAltPct = undercut.undercutPct;
+      for (const ax of ['z', 'y', 'x']) {
+        if (ax === auditAxis) continue;
+        const alt = auditMeshUndercuts(geometry, { pullAxis: ax, singleSided: false });
+        if (alt.undercutPct < bestAltPct - 1.0) {
+          bestAltPct = alt.undercutPct;
+          bestAltAx = ax;
+        }
+      }
+      if (bestAltAx !== auditAxis) {
+        altHint = ` (${bestAltAx.toUpperCase()} axis is cleaner at ${bestAltPct.toFixed(1)}%)`;
+      }
+    }
     checks.push({
       cls: 'warn',
-      text: `Undercut audit: ${undercut.undercutPct.toFixed(1)}% overhang along ${auditAxis.toUpperCase()} — inspect with “Draft Check” or rotate pull axis.`,
+      text: `Undercut audit: ${undercut.undercutPct.toFixed(1)}% overhang along ${auditAxis.toUpperCase()}${altHint} — inspect with “Draft Check” or rotate pull axis.`,
     });
   }
 
@@ -1735,6 +1815,16 @@ function setMode(mode) {
       ? 'Export Pendant STL'
       : 'Export STL';
   els.headerExportBtn.disabled = isViewer && !state.viewer.activeFileId;
+
+  // Sync pull axis cleanly when switching modes so Draft Check & Undercut Audit match orientation
+  if (isViewer) {
+    const f = getActiveViewerFile();
+    if (f) setPullAxisUI(pickBestPullAxisForViewerFile(f));
+  } else if (isCreator) {
+    setPullAxisUI(state.creator.patternMode === 'full' && state.creator.printOrientation === 'upright' ? 'y' : 'z');
+  } else if (isPendant) {
+    setPullAxisUI(state.pendant.includeSprue && state.pendant.printOrientation === 'upright' ? 'y' : 'z');
+  }
 
   // Preserve the user's current viewing angle & zoom when switching between tabs!
   updateDisplayMesh(false);
@@ -2354,6 +2444,40 @@ function initUi() {
     updateClippingPlane();
   });
 
+  // Viewer Model Rotation (90° steps + Lay Flat / Stand Upright)
+  els.viewerRotateGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-rot]');
+    if (!btn) return;
+    const ax = btn.dataset.rot;
+    rotateActiveViewerFile((geo) => {
+      if (ax === 'x') geo.rotateX(Math.PI / 2);
+      else if (ax === 'y') geo.rotateY(Math.PI / 2);
+      else geo.rotateZ(Math.PI / 2);
+    });
+  });
+
+  els.viewerLayFlatBtn.addEventListener('click', () => {
+    const f = getActiveViewerFile();
+    if (!f) return;
+    const bore = f.boreInfo?.boreAxis || 'z';
+    if (bore === 'z') return;
+    rotateActiveViewerFile((geo) => {
+      if (bore === 'y') geo.rotateX(-Math.PI / 2);
+      else if (bore === 'x') geo.rotateY(Math.PI / 2);
+    });
+  });
+
+  els.viewerStandUpBtn.addEventListener('click', () => {
+    const f = getActiveViewerFile();
+    if (!f) return;
+    const bore = f.boreInfo?.boreAxis || 'z';
+    if (bore === 'y') return;
+    rotateActiveViewerFile((geo) => {
+      if (bore === 'z') geo.rotateX(Math.PI / 2);
+      else if (bore === 'x') geo.rotateZ(Math.PI / 2);
+    });
+  });
+
   // Viewer Ring-Aware Adjustment & Uniform Scale Controls
   const applyViewerDeformUpdate = () => {
     rebuildViewerWorkingGeometry();
@@ -2559,12 +2683,12 @@ function initUi() {
   els.pullAxisGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-pull]');
     if (!btn) return;
-    state.viewport.pullAxis = btn.dataset.pull;
-    for (const b of els.pullAxisGroup.querySelectorAll('.seg-btn')) {
-      b.classList.toggle('active', b === btn);
-    }
+    setPullAxisUI(btn.dataset.pull);
     const { geometry, scale } = getActiveGeometryAndScale();
-    if (geometry) updatePartingAndDraftUniforms(geometry, scale);
+    if (geometry) {
+      updatePartingAndDraftUniforms(geometry, scale);
+      updateMetricsUI(geometry, scale);
+    }
   });
 
   els.toggleWireframe.addEventListener('click', () => {
