@@ -1755,7 +1755,7 @@ function updateMetricsUI(geometry, scale) {
     });
     checks.push({
       cls: 'tip',
-      text: 'Use the Cross-Section Slicer to check for paper-thin prongs or hollow interiors meant for lost-wax rather than sand casting.',
+      text: 'Tip: Use Cross-Section Slicer (Inspection Tools → Z/Y/X) to slice the STL open and confirm it is solid inside — some jeweler files have hollowed-out backs or thin walls (< 1.5 mm) made for lost-wax casting.',
     });
     if (Math.max(stats.sizeX, stats.sizeY, stats.sizeZ) > 90) {
       checks.push({
@@ -1901,6 +1901,50 @@ function exportActiveStl() {
 // UI Initialization & Event Binding
 // ---------------------------------------------------------------------------
 function initUi() {
+  // Sync all DOM inputs from fresh JS state on boot (prevents browser F5 refresh from leaving stale checked boxes)
+  els.customDiamToggle.checked = state.creator.useCustomDiameter;
+  els.usSizeSlider.value = String(state.creator.usSize);
+  els.shrinkageSlider.value = String(state.creator.shrinkagePct);
+  els.bandWidth.value = String(state.creator.bandWidthMm);
+  els.bottomTaper.value = String(state.creator.bottomTaperPct);
+  els.wallThick.value = String(state.creator.wallThicknessMm);
+  els.comfortFit.value = String(state.creator.comfortFitMm);
+  els.edgeRound.value = String(state.creator.edgeRoundingMm);
+  els.draftAngle.value = String(state.creator.draftAngleDeg);
+  els.signetFaceWidth.value = String(state.creator.signetFaceWidthMm);
+  els.signetTopThick.value = String(state.creator.signetTopThicknessMm);
+  els.includeSprue.checked = state.creator.includeSprue;
+  els.includeVents.checked = state.creator.includeVents;
+  els.creatorSprueStyle.value = state.creator.sprueStyle;
+  els.sprueDiam.value = String(state.creator.sprueDiameterMm);
+  els.sprueLen.value = String(state.creator.sprueLengthMm);
+
+  els.pendantWidth.value = String(state.pendant.widthMm);
+  els.pendantHeight.value = String(state.pendant.heightMm);
+  els.pendantThick.value = String(state.pendant.thicknessMm);
+  els.pendantBevel.value = String(state.pendant.edgeBevelMm);
+  els.pendantDraft.value = String(state.pendant.draftAngleDeg);
+  els.pendantBailHole.value = String(state.pendant.bailHoleDiamMm);
+  els.pendantShrinkSlider.value = String(state.pendant.shrinkagePct);
+  els.pendantIncludeSprue.checked = state.pendant.includeSprue;
+  els.pendantSprueStyle.value = state.pendant.sprueStyle;
+  els.pendantSprueDiam.value = String(state.pendant.sprueDiameterMm);
+  els.pendantSprueLen.value = String(state.pendant.sprueLengthMm);
+  els.pendantSprueUpright.checked = state.pendant.printOrientation === 'upright';
+  els.pendantIncludeVents.checked = state.pendant.includeVents;
+
+  els.showBoreGuide.checked = state.viewer.deform.showBoreGuide;
+  els.viewerIncludeSprue.checked = state.viewer.includeSprue;
+  els.viewerSprueOverride.checked = state.viewer.overrideSprueLock;
+  els.viewerSprueStyle.value = state.viewer.sprueStyle;
+  els.viewerSprueDiam.value = String(state.viewer.sprueDiameterMm);
+  els.viewerSprueLen.value = String(state.viewer.sprueLengthMm);
+  els.viewerSprueEmbed.value = String(state.viewer.sprueEmbedMm);
+  els.viewerStandOnSprue.checked = state.viewer.standOnSprueBase;
+  els.viewerIncludeVents.checked = state.viewer.includeVents;
+  els.flaskLenIn.value = String(state.flask.lengthIn);
+  els.flaskWidIn.value = String(state.flask.widthIn);
+
   // Populate Alloy dropdowns (Ring & Pendant)
   for (const alloy of ALLOYS) {
     const opt = document.createElement('option');
