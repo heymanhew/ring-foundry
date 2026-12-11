@@ -52,8 +52,8 @@ export function getBoreBasis(boreAxisName = 'z') {
 }
 
 /**
- * Rasterizes a 2D line segment onto a grid (Bresenham-style conservative stepping)
- * so cross-section walls are sealed solidly without leaks during exterior flood-fill.
+ * Rasterizes a 2D line segment onto a grid with a 3x3 conservative stamp
+ * so coarse/faceted jeweler STLs never leak 1-pixel diagonal cracks during exterior flood-fill.
  */
 function rasterizeSegment(grid, N, x0, y0, x1, y1) {
   const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2.0));
@@ -61,8 +61,15 @@ function rasterizeSegment(grid, N, x0, y0, x1, y1) {
     const t = s / steps;
     const gx = Math.round(x0 + (x1 - x0) * t);
     const gy = Math.round(y0 + (y1 - y0) * t);
-    if (gx >= 0 && gx < N && gy >= 0 && gy < N) {
-      grid[gy * N + gx] = 1;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = gy + dy;
+      if (ny < 0 || ny >= N) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = gx + dx;
+        if (nx >= 0 && nx < N) {
+          grid[ny * N + nx] = 1;
+        }
+      }
     }
   }
 }
@@ -139,8 +146,16 @@ export function detectRingBore(geometry, forcedAxis = 'auto') {
 
     const solid = new Uint8Array(N * N);
 
-    // Slice triangles against plane w = midW (plus two tiny offsets ±0.08*spanW to close any coplanar seams)
-    const slicePlanes = [midW, midW - spanW * 0.06, midW + spanW * 0.06];
+    // Slice triangles across 5 planes near mid-band so asymmetric shanks & coarse meshes seal cleanly
+    const slicePlanes = [
+      midW - spanW * 0.12,
+      midW - spanW * 0.06,
+      midW,
+      midW + spanW * 0.06,
+      midW + spanW * 0.12,
+    ];
+    const sliceMin = slicePlanes[0];
+    const sliceMax = slicePlanes[slicePlanes.length - 1];
     const ptsU = [0, 0, 0];
     const ptsV = [0, 0, 0];
     const ptsW = [0, 0, 0];
@@ -156,7 +171,7 @@ export function detectRingBore(geometry, forcedAxis = 'auto') {
 
       const tMinW = Math.min(ptsW[0], ptsW[1], ptsW[2]);
       const tMaxW = Math.max(ptsW[0], ptsW[1], ptsW[2]);
-      if (tMaxW < slicePlanes[1] || tMinW > slicePlanes[2]) continue;
+      if (tMaxW < sliceMin || tMinW > sliceMax) continue;
 
       ptsU[0] = getCoord(i0, basis.uIdx);
       ptsU[1] = getCoord(i1, basis.uIdx);
@@ -730,40 +745,61 @@ export function detectExistingSprue(geometry, boreInfo) {
     const sliceLen = spanLong / slices;
 
     // Check both ends (low end = index 0 upward, high end = index slices-1 downward)
-    // A pouring sprue at an end has a narrow neck (< 42% of body width) sustained over >= 7.5 mm
+    // Handles both straight cones AND wide trumpet-cup Bell sprues (wide flat foot -> narrow waist < 44% -> main body)
     const checkEnd = (fromLow) => {
-      let narrowRun = 0;
-      let narrowLen = 0;
-      const tipW = fromLow ? widths[0] : widths[slices - 1];
-      const nextW = fromLow ? widths[1] : widths[slices - 2];
-      let minNeckW = Infinity;
-
-      for (let step = 0; step < Math.floor(slices * 0.48); step++) {
+      const maxSteps = Math.floor(slices * 0.5);
+      const endWidths = [];
+      for (let step = 0; step < maxSteps; step++) {
         const k = fromLow ? step : slices - 1 - step;
-        const w = widths[k];
+        endWidths.push(widths[k]);
+      }
+
+      const tipW = endWidths[0];
+      const nextW = endWidths[1];
+
+      // Find the narrowest waist inside the first 40% of the model (at least 2 slices in from the tip)
+      let waistIdx = -1;
+      let minNeckW = Infinity;
+      for (let step = 2; step < Math.min(endWidths.length, 10); step++) {
+        const w = endWidths[step];
+        if (w > 0.5 && w < minNeckW) {
+          minNeckW = w;
+          waistIdx = step;
+        }
+      }
+
+      // Measure how far the sprue stalk (pouring cup + waisted neck) runs before expanding into the main body (> 70% spanWide)
+      let stalkEndStep = 0;
+      let narrowCount = 0;
+      for (let step = 0; step < endWidths.length; step++) {
+        const w = endWidths[step];
         if (w < spanWide * 0.45 && w > 0.5) {
-          narrowRun++;
-          narrowLen += sliceLen;
-          if (step >= 2 && w < minNeckW) minNeckW = w;
-        } else if (step <= 1 && w < spanWide * 0.62) {
-          // Pouring funnel cup at the very tip can be wider than the neck
-          narrowLen += sliceLen;
+          narrowCount++;
+          stalkEndStep = step + 1;
+        } else if (step <= 4 && w < spanWide * 0.72) {
+          // Allow wide flared trumpet pouring cup at the tip (steps 0..4)
+          stalkEndStep = step + 1;
         } else {
           break;
         }
       }
-      // A true pouring sprue ends in a FLAT pouring cup (widest right at slice 0: tipW >= nextW * 0.94)
-      // whereas a rounded bail tab or teardrop tip tapers smaller at slice 0 (tipW < nextW)
-      const hasPouringCup =
-        Number.isFinite(minNeckW) && tipW >= nextW * 0.94 && tipW > minNeckW * 1.18;
-      if ((hasPouringCup && narrowLen >= 9.0 && narrowRun >= 3) || (narrowLen >= 11.5 && narrowRun >= 5)) {
+
+      const stalkLenMm = stalkEndStep * sliceLen;
+      // Flat pouring cup is widest right at slice 0 (tipW >= nextW * 0.92) and flares noticeably wider than the waist
+      const hasTrumpetCup =
+        waistIdx >= 2 &&
+        minNeckW < spanWide * 0.44 &&
+        tipW >= nextW * 0.92 &&
+        tipW > minNeckW * 1.18;
+
+      if ((hasTrumpetCup && stalkLenMm >= 8.5 && narrowCount >= 2) || (stalkLenMm >= 11.5 && narrowCount >= 5)) {
         const dirVec = new THREE.Vector3();
         dirVec.setComponent(longIdx, fromLow ? -1 : 1);
         return {
           detected: true,
-          lengthMm: narrowLen,
+          lengthMm: stalkLenMm,
           side: axisLabelFromVec(dirVec),
-          reason: `Stalk extending ~${narrowLen.toFixed(1)} mm on ${axisLabelFromVec(dirVec)}`,
+          reason: `Stalk extending ~${stalkLenMm.toFixed(1)} mm on ${axisLabelFromVec(dirVec)}`,
         };
       }
       return null;
