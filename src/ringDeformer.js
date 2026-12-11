@@ -304,6 +304,24 @@ export function detectRingBore(geometry, forcedAxis = 'auto') {
     let centerU = originU + bestGx * cellSize;
     let centerV = originV + bestGy * cellSize;
 
+    // Verify (centerU, centerV) is a TRUE empty through-hole (not the solid filled interior of a pendant/coin!)
+    const probeOrigin = new THREE.Vector3();
+    const probeArr = [0, 0, 0];
+    probeArr[basis.uIdx] = centerU;
+    probeArr[basis.vIdx] = centerV;
+    probeArr[basis.boreIdx] = minW - 5.0;
+    probeOrigin.set(probeArr[0], probeArr[1], probeArr[2]);
+    const probeMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const probeMesh = new THREE.Mesh(geometry, probeMat);
+    probeMesh.updateMatrixWorld(true);
+    const probeRay = new THREE.Raycaster(probeOrigin, basis.boreVec.clone());
+    const holeHits = probeRay.intersectObject(probeMesh, false);
+    probeMat.dispose();
+    if (holeHits.length > 0) {
+      // Solid metal blocks the center -> this is a solid pendant/medallion, NOT a hollow ring bore!
+      return null;
+    }
+
     // Sub-millimeter refinement using actual vertices near the mid-band plane
     const bins = 36;
     const binMinR = new Float64Array(bins).fill(Infinity);
