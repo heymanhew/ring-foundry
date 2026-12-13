@@ -886,7 +886,7 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
     wallThicknessMm = 2.2,
     bandWidthMm = 5.5,
     bottomTaperPct = 0,
-    sprueStyle = 'bell',
+    sprueStyle = 'cylinder',
     sprueDiameterMm = 3.5,
     sprueLengthMm = 14.0,
     patternMode = 'full',
@@ -985,7 +985,7 @@ function buildOrientedTaperedRod(contactPoint, outDir, gateRadius, outerRadius, 
 export function buildAttachedSprueGeometry(baseGeometry, scale = 1.0, options = {}) {
   const {
     attachSide = '-y', // '-y' | '+y' | '-x' | '+x' | '-z'
-    sprueStyle = 'bell', // 'bell' | 'cone' | 'fan' | 'ybranch'
+    sprueStyle = 'cylinder', // 'bell' | 'cone' | 'fan' | 'ybranch'
     sprueDiameterMm = 3.5,
     sprueLengthMm = 14.0,
     embedMm = 1.2,
@@ -1197,7 +1197,7 @@ export function generateRingPatternGeometry(params) {
           params.bandWidthMm * (1 - clamp((params.bottomTaperPct || 0) / 100, 0, 0.6))
         );
         const commonSprueOpts = {
-          style: params.sprueStyle || 'bell',
+          style: params.sprueStyle || 'cylinder',
           contactPoint: new THREE.Vector3(0, -rBottom, 0),
           outDir: new THREE.Vector3(0, -1, 0),
           sprueDiameterMm: params.sprueDiameterMm || 3.5,
