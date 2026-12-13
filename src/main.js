@@ -9,7 +9,7 @@ import {
   usSizeToDiameterMm,
   diameterMmToUsSize,
   diameterMmToEuSize,
-  usSizeToUkSize,
+  diameterMmToUkSize,
   formatUsSize,
 } from './ringData.js';
 import {
@@ -1050,7 +1050,7 @@ function rebuildCreatorRing(fitCamera = false) {
   els.usSizeReadout.textContent = `US ${formatUsSize(c.usSize)}`;
   els.convDiam.textContent = `${targetDiam.toFixed(2)} mm`;
   els.convEu.textContent = `${diameterMmToEuSize(targetDiam).toFixed(1)}`;
-  els.convUk.textContent = usSizeToUkSize(usDisplay);
+  els.convUk.textContent = diameterMmToUkSize(targetDiam);
   els.printedDiamBadge.textContent = `Print Ø ${printedDiam.toFixed(2)} mm`;
   els.shrinkageReadout.textContent = `${c.shrinkagePct.toFixed(1)}%`;
 
