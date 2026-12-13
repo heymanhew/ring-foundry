@@ -8,8 +8,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
-    <script type="module" crossorigin src="./assets/index-D0XZ_ptl.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-l4Uc0J9H.css">
+    <script type="module" crossorigin src="./assets/index-Z1QYQVHK.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CkVybaO_.css">
   </head>
   <body>
     <div id="app">
@@ -37,6 +37,14 @@
         </nav>
 
         <div class="topbar-actions">
+          <a
+            href="./dev/"
+            class="channel-toggle"
+            title="Switch to Developer Mode (preview experimental features)"
+          >
+            <span class="channel-dot" aria-hidden="true"></span>
+            <span class="channel-label">Dev Mode</span>
+          </a>
           <label class="btn btn-secondary file-btn" title="Open one or more .stl files from your computer">
             <span>Open .STL</span>
             <input id="global-stl-input" type="file" accept=".stl,.STL" multiple hidden />
@@ -123,44 +131,6 @@
                   <span id="signet-top-thick-val" class="mono">4.4 mm</span>
                 </div>
                 <input id="signet-top-thick" type="range" min="2.4" max="8.0" step="0.1" value="4.4" />
-
-                <!-- Signet Raised Letter / Monogram -->
-                <div class="sub-divider mt-10"></div>
-                <div class="control-row mt-8">
-                  <label for="signet-text-input">Raised Letter / Monogram</label>
-                  <span class="hint-text" style="margin:0;">Optional (1–3)</span>
-                </div>
-                <div class="text-row mt-4">
-                  <input id="signet-text-input" type="text" maxlength="3" placeholder="e.g. A, M, JW" class="select-input mono-text-input" autocomplete="off" />
-                  <button type="button" id="signet-text-clear" class="btn btn-mini btn-ghost" title="Clear signet letter">Clear</button>
-                </div>
-
-                <div id="signet-text-controls" class="hidden mt-8">
-                  <label class="field-label" for="signet-font-select">Letter Font</label>
-                  <select id="signet-font-select" class="select-input"></select>
-
-                  <div class="control-row mt-8">
-                    <label for="signet-text-scale">Letter Size</label>
-                    <span id="signet-text-scale-val" class="mono">62%</span>
-                  </div>
-                  <input id="signet-text-scale" type="range" min="35" max="90" step="1" value="62" />
-
-                  <div class="control-row mt-8">
-                    <label for="signet-text-height">Relief Height</label>
-                    <span id="signet-text-height-val" class="mono">0.75 mm</span>
-                  </div>
-                  <input id="signet-text-height" type="range" min="0.3" max="1.4" step="0.05" value="0.75" />
-
-                  <div class="control-row mt-8">
-                    <label>Orientation</label>
-                    <div class="seg-group" id="signet-text-rot-group">
-                      <button type="button" class="seg-btn active" data-trot="0">0°</button>
-                      <button type="button" class="seg-btn" data-trot="90">90°</button>
-                      <button type="button" class="seg-btn" data-trot="180">180°</button>
-                      <button type="button" class="seg-btn" data-trot="270">270°</button>
-                    </div>
-                  </div>
-                </div>
               </div>
             </section>
 
@@ -220,12 +190,10 @@
               </div>
 
               <label class="field-label">Pattern Split Mode</label>
-              <div class="shape-grid" id="pattern-mode-group">
-                <button type="button" class="shape-btn active" data-mode="full">Full Ring</button>
-                <button type="button" class="shape-btn" data-mode="split_pair">Split Flat ×2</button>
-                <button type="button" class="shape-btn" data-mode="split_half">Split Flat ×1</button>
-                <button type="button" class="shape-btn" data-mode="split_crown_shank">Split Crown / Shank</button>
-                <button type="button" class="shape-btn span-2" data-mode="split_face_lr">Split Across Face (L / R ×2)</button>
+              <div class="seg-group full" id="pattern-mode-group">
+                <button type="button" class="seg-btn active" data-mode="full">Full Ring</button>
+                <button type="button" class="seg-btn" data-mode="split_half">Split Half</button>
+                <button type="button" class="seg-btn" data-mode="split_pair">Split Pair ×2</button>
               </div>
               <p id="split-mode-hint" class="hint-text mt-6">
                 1-piece pattern pressed halfway into drag sand, then cope packed on top.
@@ -250,7 +218,6 @@
                 <select id="creator-sprue-style" class="select-input">
                   <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
                   <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                   <option value="fan">Flat Fan / Fishtail Gate</option>
                   <option value="ybranch">Y-Branch (Dual Feed)</option>
                 </select>
@@ -293,35 +260,6 @@
               </div>
               <div id="pendant-shape-grid" class="profile-grid"></div>
               <p id="pendant-shape-desc" class="hint-text mt-6"></p>
-
-              <!-- Letter / Initial Pendant Options -->
-              <div id="pendant-letter-options" class="sub-card hidden">
-                <div class="control-row">
-                  <label for="pendant-letter-input">Letter / Initial</label>
-                  <span class="hint-text" style="margin:0;">A–Z, 0–9 (1–3)</span>
-                </div>
-                <input id="pendant-letter-input" type="text" maxlength="3" value="A" class="select-input mono-text-input mt-4" autocomplete="off" />
-
-                <label class="field-label mt-8" for="pendant-letter-font">Font Style</label>
-                <select id="pendant-letter-font" class="select-input"></select>
-
-                <label class="field-label mt-8">Balanced Top Bail Layout</label>
-                <div class="seg-group full" id="pendant-letter-bail-layout">
-                  <button type="button" class="seg-btn active" data-lblayout="auto">Auto Balance</button>
-                  <button type="button" class="seg-btn" data-lblayout="single">Single Top</button>
-                  <button type="button" class="seg-btn" data-lblayout="twin">Twin Peaks</button>
-                </div>
-
-                <div id="pendant-letter-nudge-wrap" class="hidden mt-8">
-                  <div class="control-row">
-                    <label for="pendant-letter-nudge">Bail Horizontal Nudge</label>
-                    <span id="pendant-letter-nudge-val" class="mono">0%</span>
-                  </div>
-                  <input id="pendant-letter-nudge" type="range" min="-100" max="100" step="5" value="0" />
-                </div>
-
-                <p id="pendant-balance-note" class="hint-text mt-6"></p>
-              </div>
             </section>
 
             <section class="card">
@@ -412,7 +350,6 @@
                 <select id="pendant-sprue-style" class="select-input">
                   <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
                   <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                   <option value="fan">Flat Fan / Fishtail Gate</option>
                   <option value="ybranch">Y-Branch (Dual Feed)</option>
                 </select>
@@ -664,7 +601,6 @@
                   <select id="viewer-sprue-style" class="select-input">
                     <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
                     <option value="cone">Tapered Cone (Classic)</option>
-                    <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                     <option value="fan">Flat Fan / Fishtail Gate</option>
                     <option value="ybranch">Y-Branch (Dual Feed)</option>
                   </select>
@@ -918,22 +854,6 @@
           </section>
         </aside>
       </main>
-    </div>
-
-    <!-- No-Sprue Export Confirmation Modal -->
-    <div id="nosprue-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="nosprue-modal-title">
-      <div class="modal-card">
-        <div class="modal-icon" aria-hidden="true">⚠</div>
-        <h3 id="nosprue-modal-title">No Pouring Sprue Attached</h3>
-        <p id="nosprue-modal-msg">
-          This pattern does not have a pouring sprue attached yet. Would you like to add a sprue before exporting, or export the STL as-is (for carving the sprue in sand)?
-        </p>
-        <div class="modal-actions">
-          <button type="button" id="nosprue-add-btn" class="btn btn-primary full-w">Add a Sprue First</button>
-          <button type="button" id="nosprue-export-anyway-btn" class="btn btn-secondary full-w">Export Without Sprue</button>
-          <button type="button" id="nosprue-cancel-btn" class="btn btn-ghost full-w">Cancel</button>
-        </div>
-      </div>
     </div>
 
   </body>
