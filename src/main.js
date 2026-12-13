@@ -56,6 +56,7 @@ const SPRUE_STYLE_NOTES = {
   cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
   fan: 'Thin wide fishtail ribbon gate — feeds wide bands evenly and files off cleanly.',
   ybranch: 'Shared pouring cup splitting into two angled feeder arms — great for heavy signet rings.',
+  cylinder: 'Non-tapered solid straight cylinder sprue — uniform diameter end-to-end for custom gating or resin/wax treeing.',
 };
 
 // ---------------------------------------------------------------------------
@@ -186,6 +187,10 @@ const els = {
   viewerStlInput: $('viewer-stl-input'),
   emptyStlInput: $('empty-stl-input'),
   headerExportBtn: $('header-export-btn'),
+  noSprueModal: $('nosprue-modal'),
+  noSprueAddBtn: $('nosprue-add-btn'),
+  noSprueExportAnywayBtn: $('nosprue-export-anyway-btn'),
+  noSprueCancelBtn: $('nosprue-cancel-btn'),
 
   // Creator inputs
   customDiamToggle: $('custom-diam-toggle'),
@@ -1830,9 +1835,25 @@ function setMode(mode) {
   updateDisplayMesh(false);
 }
 
-function exportActiveStl() {
+function activeModelHasSprue() {
+  if (state.mode === 'creator') return Boolean(state.creator.includeSprue);
+  if (state.mode === 'pendant') return Boolean(state.pendant.includeSprue);
+  const f = getActiveViewerFile();
+  return Boolean(state.viewer.includeSprue || f?.existingSprue?.detected);
+}
+
+function closeNoSprueModal() {
+  els.noSprueModal.classList.add('hidden');
+}
+
+function exportActiveStl(bypassSprueAlert = false) {
   const { geometry, scale } = getActiveGeometryAndScale();
   if (!geometry) return;
+
+  if (!bypassSprueAlert && !activeModelHasSprue()) {
+    els.noSprueModal.classList.remove('hidden');
+    return;
+  }
 
   if (state.mode === 'creator') {
     const filename = buildExportFilename();
@@ -2329,11 +2350,52 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
-  // Export & Send to Viewer
-  els.headerExportBtn.addEventListener('click', exportActiveStl);
-  els.creatorExportBtn.addEventListener('click', exportActiveStl);
-  els.pendantExportBtn.addEventListener('click', exportActiveStl);
-  els.viewerExportBtn.addEventListener('click', exportActiveStl);
+  // Export & No-Sprue Confirmation Modal
+  els.headerExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.creatorExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.pendantExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.viewerExportBtn.addEventListener('click', () => exportActiveStl(false));
+
+  els.noSprueExportAnywayBtn.addEventListener('click', () => {
+    closeNoSprueModal();
+    exportActiveStl(true);
+  });
+  els.noSprueCancelBtn.addEventListener('click', closeNoSprueModal);
+  els.noSprueModal.addEventListener('click', (e) => {
+    if (e.target === els.noSprueModal) closeNoSprueModal();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.noSprueModal.classList.contains('hidden')) {
+      closeNoSprueModal();
+    }
+  });
+  els.noSprueAddBtn.addEventListener('click', () => {
+    closeNoSprueModal();
+    els.workspace.classList.remove('mobile-show-specs');
+    for (const b of els.mobileDrawerTabs.querySelectorAll('.mobile-drawer-tab')) {
+      b.classList.toggle('active', b.dataset.mpanel === 'controls');
+    }
+    if (state.mode === 'creator') {
+      state.creator.includeSprue = true;
+      els.includeSprue.checked = true;
+      if (state.creator.patternMode === 'full') {
+        state.creator.printOrientation = 'upright';
+      }
+      rebuildCreatorRing(false);
+      els.includeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (state.mode === 'pendant') {
+      state.pendant.includeSprue = true;
+      els.pendantIncludeSprue.checked = true;
+      rebuildPendant(false);
+      els.pendantIncludeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (state.mode === 'viewer' && !els.viewerIncludeSprue.disabled) {
+      state.viewer.includeSprue = true;
+      els.viewerIncludeSprue.checked = true;
+      els.viewerSprueOptions.classList.remove('hidden');
+      updateDisplayMesh(false);
+      els.viewerIncludeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
 
   const sendCurrentPatternToViewer = () => {
     if (!creatorGeometry) return;

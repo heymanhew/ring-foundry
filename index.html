@@ -219,6 +219,7 @@
                   <option value="cone">Tapered Cone (Classic)</option>
                   <option value="fan">Flat Fan / Fishtail Gate</option>
                   <option value="ybranch">Y-Branch (Dual Feed)</option>
+                  <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                 </select>
                 <p id="creator-sprue-desc" class="hint-text mt-4"></p>
 
@@ -351,6 +352,7 @@
                   <option value="cone">Tapered Cone (Classic)</option>
                   <option value="fan">Flat Fan / Fishtail Gate</option>
                   <option value="ybranch">Y-Branch (Dual Feed)</option>
+                  <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                 </select>
 
                 <div class="control-row mt-8">
@@ -602,6 +604,7 @@
                     <option value="cone">Tapered Cone (Classic)</option>
                     <option value="fan">Flat Fan / Fishtail Gate</option>
                     <option value="ybranch">Y-Branch (Dual Feed)</option>
+                    <option value="cylinder">Straight Cylinder (Non-Tapered)</option>
                   </select>
                   <p id="viewer-sprue-desc" class="hint-text mt-4"></p>
 
@@ -853,6 +856,22 @@
           </section>
         </aside>
       </main>
+    </div>
+
+    <!-- No-Sprue Export Confirmation Modal -->
+    <div id="nosprue-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="nosprue-modal-title">
+      <div class="modal-card">
+        <div class="modal-icon" aria-hidden="true">⚠</div>
+        <h3 id="nosprue-modal-title">No Pouring Sprue Attached</h3>
+        <p id="nosprue-modal-msg">
+          This pattern does not have a pouring sprue attached yet. Would you like to add a sprue before exporting, or export the STL as-is (for carving the sprue in sand)?
+        </p>
+        <div class="modal-actions">
+          <button type="button" id="nosprue-add-btn" class="btn btn-primary full-w">Add a Sprue First</button>
+          <button type="button" id="nosprue-export-anyway-btn" class="btn btn-secondary full-w">Export Without Sprue</button>
+          <button type="button" id="nosprue-cancel-btn" class="btn btn-ghost full-w">Cancel</button>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="./src/main.js"></script>

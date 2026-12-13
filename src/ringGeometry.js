@@ -616,6 +616,22 @@ function buildStyledSprue({
     return R - Math.sqrt(Math.max(0.01, R * R - uClamped * uClamped));
   };
 
+  if (style === 'cylinder') {
+    // Non-tapered solid straight cylinder sprue
+    return buildLoftedTube({
+      baseCenter,
+      uAxis: u,
+      dirIn,
+      wAxis: w,
+      totalLength: totalLen,
+      evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
+      evalTopArch: null,
+      halfOnly,
+      lengthSteps: 14,
+      radialSteps: 36,
+    });
+  }
+
   if (style === 'cone') {
     const rBase = rNeck * 1.7;
     const rGate = rNeck;
