@@ -19,22 +19,27 @@ export function diameterMmToEuSize(diameterMm) {
   return Math.PI * diameterMm;
 }
 
-// Approximate UK/AU letter size from US size (US 3 ≈ F, half-size steps per letter)
-const UK_LETTERS = [
+// Official BS 6820 (UK / Australia / Ireland) alphabetical ring sizes:
+// Size A = 37.50 mm inner circumference, increasing by exactly 1.25 mm per full letter (0.625 mm per half-size).
+const UK_HALF_STEPS = [
   'A', 'A½', 'B', 'B½', 'C', 'C½', 'D', 'D½', 'E', 'E½',
   'F', 'F½', 'G', 'G½', 'H', 'H½', 'I', 'I½', 'J', 'J½',
   'K', 'K½', 'L', 'L½', 'M', 'M½', 'N', 'N½', 'O', 'O½',
   'P', 'P½', 'Q', 'Q½', 'R', 'R½', 'S', 'S½', 'T', 'T½',
   'U', 'U½', 'V', 'V½', 'W', 'W½', 'X', 'X½', 'Y', 'Y½',
-  'Z', 'Z+1', 'Z+2', 'Z+3', 'Z+4', 'Z+5', 'Z+6',
+  'Z', 'Z½', 'Z+1', 'Z+1½', 'Z+2', 'Z+2½', 'Z+3', 'Z+3½', 'Z+4', 'Z+4½', 'Z+5', 'Z+5½', 'Z+6',
 ];
 
-export function usSizeToUkSize(usSize) {
-  // US 3.0 -> index 10 ('F'), each 0.25 US ≈ 0.5 UK step -> index step ~2 per US size
-  const idx = Math.round(10 + (usSize - 3.0) * 4 * 0.52);
+export function diameterMmToUkSize(diameterMm) {
+  const circumferenceMm = Math.PI * diameterMm;
+  const idx = Math.round((circumferenceMm - 37.5) / 0.625);
   if (idx < 0) return '< A';
-  if (idx >= UK_LETTERS.length) return '> Z+6';
-  return UK_LETTERS[idx];
+  if (idx >= UK_HALF_STEPS.length) return '> Z+6';
+  return UK_HALF_STEPS[idx];
+}
+
+export function usSizeToUkSize(usSize) {
+  return diameterMmToUkSize(usSizeToDiameterMm(usSize));
 }
 
 export function formatUsSize(usSize) {
