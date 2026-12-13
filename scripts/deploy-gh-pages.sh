@@ -3,7 +3,12 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 
-npm run build
+# Build BOTH Stable (dist/) and Developer Mode (dist/dev/) when 'stable' branch exists
+if git show-ref --verify --quiet refs/heads/stable; then
+  bash "$DIR/scripts/build-dual.sh"
+else
+  npm run build
+fi
 
 TMP_WORKTREE="$(mktemp -d)"
 cleanup() {
@@ -30,9 +35,10 @@ git add -A
 if git diff --cached --quiet; then
   echo "gh-pages is already up to date."
 else
-  git commit -m "Deploy Ring Foundry Studio to GitHub Pages"
+  git commit -m "Deploy Ring Foundry Studio (Stable + Dev Mode) to GitHub Pages"
 fi
 GIT_TERMINAL_PROMPT=0 git push -u origin gh-pages
 echo ""
-echo "Deployed to gh-pages branch!"
-echo "Site URL: https://heymanhew.github.io/ring-foundry/"
+echo "Deployed both channels to gh-pages!"
+echo "  Stable URL:         https://heymanhew.github.io/ring-foundry/"
+echo "  Developer Mode URL: https://heymanhew.github.io/ring-foundry/dev/"

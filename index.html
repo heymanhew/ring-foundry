@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
+    <title>Ring Foundry Studio [DEV] — Sand-Casting Pattern Creator &amp; STL Viewer</title>
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
@@ -36,6 +36,15 @@
         </nav>
 
         <div class="topbar-actions">
+          <a
+            href="../"
+            class="channel-toggle is-dev"
+            title="Developer Mode is ON (experimental features). Click to return to Stable."
+          >
+            <span class="channel-dot" aria-hidden="true"></span>
+            <span class="channel-label">Dev</span>
+            <span class="channel-state">ON</span>
+          </a>
           <label class="btn btn-secondary file-btn" title="Open one or more .stl files from your computer">
             <span>Open .STL</span>
             <input id="global-stl-input" type="file" accept=".stl,.STL" multiple hidden />
@@ -43,6 +52,24 @@
           <button id="header-export-btn" class="btn btn-primary">Export STL</button>
         </div>
       </header>
+
+      <!-- Developer Mode Preview Banner -->
+      <div id="dev-mode-banner" class="dev-banner" role="status">
+        <span class="dev-banner-text">
+          <strong>Developer Mode:</strong> Previewing experimental features that may still have bugs.
+        </span>
+        <div class="dev-banner-actions">
+          <a href="../" class="dev-banner-link">Switch to Stable</a>
+          <button
+            type="button"
+            class="dev-banner-close"
+            aria-label="Dismiss developer banner"
+            onclick="this.closest('#dev-mode-banner').classList.add('hidden')"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
 
       <!-- Main Workspace -->
       <main class="workspace" id="workspace">

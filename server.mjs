@@ -67,13 +67,24 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Serve static files from dist/
+  // Redirect /dev (without trailing slash) to /dev/ so relative ./assets/ paths resolve cleanly
+  if (urlPath === '/dev') {
+    res.writeHead(301, { Location: '/dev/' });
+    res.end();
+    return;
+  }
+
+  // Serve static files from dist/ (supports both / Stable and /dev/ Developer Mode)
   let relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-  const resolved = path.resolve(DIST_DIR, relPath);
+  let resolved = path.resolve(DIST_DIR, relPath);
   if (!resolved.startsWith(DIST_DIR)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
+  }
+
+  if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+    resolved = path.join(resolved, 'index.html');
   }
 
   if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {

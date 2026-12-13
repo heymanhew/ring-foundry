@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 4173",
     "build": "vite build",
+    "build:dual": "bash scripts/build-dual.sh",
     "start": "node server.mjs",
     "deploy": "bash scripts/deploy-gh-pages.sh"
   },
