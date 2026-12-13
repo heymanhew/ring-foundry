@@ -24,6 +24,7 @@ import {
   PENDANT_BAILS,
   generatePendantPatternGeometry,
 } from './pendantGeometry.js';
+import { JEWELRY_FONTS } from './fonts.js';
 import { detectRingBore, deformRingGeometry, detectExistingSprue } from './ringDeformer.js';
 import {
   parseStlArrayBuffer,
@@ -54,6 +55,7 @@ const DEFAULT_PENDANT_DIMENSIONS = {
 const SPRUE_STYLE_NOTES = {
   bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
   cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
+  cylinder: 'Non-tapered solid straight cylinder sprue — uniform diameter end-to-end.',
   fan: 'Thin wide fishtail ribbon gate — feeds wide bands evenly and files off cleanly.',
   ybranch: 'Shared pouring cup splitting into two angled feeder arms — great for heavy signet rings.',
 };
@@ -81,7 +83,12 @@ const state = {
     signetShape: 'oval',
     signetFaceWidthMm: 12.0,
     signetTopThicknessMm: 4.4,
-    patternMode: 'full', // 'full' | 'split_half' | 'split_pair'
+    signetText: '',
+    signetFont: 'bookman',
+    signetTextScalePct: 62,
+    signetTextHeightMm: 0.75,
+    signetTextRotationDeg: 0,
+    patternMode: 'full', // 'full' | 'split_half' | 'split_pair' | 'split_crown_shank' | 'split_face_lr'
     printOrientation: 'flat', // 'flat' | 'upright'
     includeSprue: false,
     includeVents: false,
@@ -93,6 +100,10 @@ const state = {
   // Pendant Pattern Creator parameters
   pendant: {
     shape: 'coin',
+    letterChar: 'A',
+    letterFont: 'bookman',
+    letterBailLayout: 'auto', // 'auto' | 'single' | 'twin'
+    letterBailOffsetPct: 0,
     profile: 'flat_bevel',
     bailStyle: 'solid_tab',
     bailHoleDiamMm: 3.6,
@@ -211,6 +222,15 @@ const els = {
   signetFaceWidthVal: $('signet-face-width-val'),
   signetTopThick: $('signet-top-thick'),
   signetTopThickVal: $('signet-top-thick-val'),
+  signetTextInput: $('signet-text-input'),
+  signetTextClear: $('signet-text-clear'),
+  signetTextControls: $('signet-text-controls'),
+  signetFontSelect: $('signet-font-select'),
+  signetTextScale: $('signet-text-scale'),
+  signetTextScaleVal: $('signet-text-scale-val'),
+  signetTextHeight: $('signet-text-height'),
+  signetTextHeightVal: $('signet-text-height-val'),
+  signetTextRotGroup: $('signet-text-rot-group'),
   bandWidth: $('band-width'),
   bandWidthVal: $('band-width-val'),
   bottomTaper: $('bottom-taper'),
@@ -245,6 +265,14 @@ const els = {
   // Pendant Creator inputs
   pendantShapeGrid: $('pendant-shape-grid'),
   pendantShapeDesc: $('pendant-shape-desc'),
+  pendantLetterOptions: $('pendant-letter-options'),
+  pendantLetterInput: $('pendant-letter-input'),
+  pendantLetterFont: $('pendant-letter-font'),
+  pendantLetterBailLayout: $('pendant-letter-bail-layout'),
+  pendantLetterNudgeWrap: $('pendant-letter-nudge-wrap'),
+  pendantLetterNudge: $('pendant-letter-nudge'),
+  pendantLetterNudgeVal: $('pendant-letter-nudge-val'),
+  pendantBalanceNote: $('pendant-balance-note'),
   pendantProfileGrid: $('pendant-profile-grid'),
   pendantProfileDesc: $('pendant-profile-desc'),
   pendantBailGroup: $('pendant-bail-group'),
@@ -361,6 +389,12 @@ const els = {
   toggleFlask: $('toggle-flask'),
   toggleGrid: $('toggle-grid'),
   cameraGroup: $('camera-group'),
+
+  // No-Sprue Export Modal
+  noSprueModal: $('nosprue-modal'),
+  noSprueAddBtn: $('nosprue-add-btn'),
+  noSprueExportAnywayBtn: $('nosprue-export-anyway-btn'),
+  noSprueCancelBtn: $('nosprue-cancel-btn'),
 
   // Flask controls
   flaskFitBadge: $('flask-fit-badge'),
@@ -812,7 +846,8 @@ function updatePartingAndDraftUniforms(geometry, scale) {
     pullVec.set(0, 0, 1);
     const isSingleSided =
       (state.mode === 'creator' && state.creator.patternMode !== 'full') ||
-      (state.mode === 'pendant' && state.pendant.profile !== 'double_sided');
+      (state.mode === 'pendant' &&
+        (state.pendant.shape === 'letter' || state.pendant.profile !== 'double_sided'));
     partingLocal = isSingleSided ? box.min.z : 0.5 * (box.min.z + box.max.z);
     partingPlaneMesh.rotation.set(0, 0, 0);
     partingPlaneMesh.position.set(
@@ -987,18 +1022,22 @@ function buildExportFilename() {
   const c = state.creator;
   const targetDiam = getTargetInnerDiameterMm();
   const usApprox = c.useCustomDiameter ? `${targetDiam.toFixed(2)}mm` : `US${c.usSize}`;
-  const splitTag =
-    c.patternMode === 'split_half'
-      ? '-half'
-      : c.patternMode === 'split_pair'
-        ? '-splitpair'
-        : '';
+  const splitTags = {
+    full: '',
+    split_half: '-half',
+    split_pair: '-splitpair',
+    split_crown_shank: '-crown-shank',
+    split_face_lr: '-split-face',
+  };
+  const splitTag = splitTags[c.patternMode] || '';
   const sprueTag = c.includeSprue
     ? `-sprue-${c.sprueStyle}${c.includeVents ? '-vents' : ''}`
     : '';
   const shrinkTag = c.shrinkagePct > 0 ? `-shrink${c.shrinkagePct.toFixed(1)}pct` : '';
+  const cleanTxt = c.profile === 'signet' ? String(c.signetText || '').trim().replace(/[^a-zA-Z0-9]/g, '') : '';
+  const textTag = cleanTxt ? `-${cleanTxt}` : '';
   const shapeTag = c.profile === 'signet' ? `-${c.signetShape}` : '';
-  return `ring-${c.profile}${shapeTag}-${usApprox}${shrinkTag}${splitTag}${sprueTag}.stl`;
+  return `ring-${c.profile}${shapeTag}${textTag}-${usApprox}${shrinkTag}${splitTag}${sprueTag}.stl`;
 }
 
 function rebuildCreatorRing(fitCamera = false) {
@@ -1029,6 +1068,9 @@ function rebuildCreatorRing(fitCamera = false) {
   els.draftAngleVal.textContent = `${c.draftAngleDeg.toFixed(1)}°`;
   els.signetFaceWidthVal.textContent = `${c.signetFaceWidthMm.toFixed(1)} mm`;
   els.signetTopThickVal.textContent = `${c.signetTopThicknessMm.toFixed(1)} mm`;
+  els.signetTextControls.classList.toggle('hidden', !String(c.signetText || '').trim());
+  els.signetTextScaleVal.textContent = `${c.signetTextScalePct.toFixed(0)}%`;
+  els.signetTextHeightVal.textContent = `${c.signetTextHeightMm.toFixed(2)} mm`;
   els.sprueDiamVal.textContent = `${c.sprueDiameterMm.toFixed(2)} mm`;
   els.sprueLenVal.textContent = `${c.sprueLengthMm.toFixed(0)} mm`;
 
@@ -1039,10 +1081,14 @@ function rebuildCreatorRing(fitCamera = false) {
 
   const splitHints = {
     full: '1-piece pattern pressed halfway into drag sand, then cope packed on top.',
-    split_half: 'Flat-backed half ring (Z = 0) — prints support-free on FDM. Print 2 copies to press cope & drag.',
-    split_pair: 'Both flat-backed halves side-by-side on Z = 0 — ready to slice & print with zero supports.',
+    split_half: 'Single flat-backed half (Z = 0) — prints support-free on FDM. Print 2 copies for cope & drag.',
+    split_pair: 'Both flat-backed side halves on Z = 0 — ready to slice & print with zero supports.',
+    split_crown_shank:
+      'Splits across 3 & 9 o’clock (Y = 0): entire Signet Face & raised letter stay intact facing straight UP on the Crown half!',
+    split_face_lr:
+      'Splits vertically across the face (12 & 6 o’clock, X = 0): Left & Right halves rest flat on their cut faces.',
   };
-  els.splitModeHint.textContent = splitHints[c.patternMode];
+  els.splitModeHint.textContent = splitHints[c.patternMode] || splitHints.full;
 
   const isSplitMode = c.patternMode !== 'full';
   const effectiveOrient = isSplitMode ? 'flat' : c.printOrientation;
@@ -1053,7 +1099,7 @@ function rebuildCreatorRing(fitCamera = false) {
     }
   }
   els.orientationHint.textContent = isSplitMode
-    ? 'Split halves always lie flat on their Z = 0 parting plane for support-free printing.'
+    ? 'Split halves always lie flat on their cut faces (Z = 0) for crisp, support-free printing.'
     : effectiveOrient === 'upright'
       ? c.includeSprue
         ? 'Flat pouring cup end of the sprue sits squarely on the build plate (Z = 0).'
@@ -1077,6 +1123,11 @@ function rebuildCreatorRing(fitCamera = false) {
     signetFaceWidthMm: Math.max(c.signetFaceWidthMm, c.bandWidthMm + 1.0),
     signetTopThicknessMm: Math.max(c.signetTopThicknessMm, c.wallThicknessMm + 0.8),
     signetShape: c.signetShape,
+    signetText: c.signetText,
+    signetFont: c.signetFont,
+    signetTextScalePct: c.signetTextScalePct,
+    signetTextHeightMm: c.signetTextHeightMm,
+    signetTextRotationDeg: c.signetTextRotationDeg,
     patternMode: c.patternMode,
     printOrientation: effectiveOrient,
     includeSprue: c.includeSprue,
@@ -1102,11 +1153,20 @@ function buildPendantFilename() {
   const sprueTag = p.includeSprue
     ? `-sprue-${p.sprueStyle}${p.includeVents ? '-vents' : ''}`
     : '';
-  return `pendant-${p.shape}-${p.profile}-${p.widthMm.toFixed(0)}x${p.heightMm.toFixed(0)}mm${bailTag}${shrinkTag}${sprueTag}.stl`;
+  const letterTag =
+    p.shape === 'letter'
+      ? `-${(String(p.letterChar || 'A').trim().replace(/[^a-zA-Z0-9]/g, '') || 'A')}-${p.letterFont}`
+      : `-${p.profile}`;
+  return `pendant-${p.shape}${letterTag}-${p.widthMm.toFixed(0)}x${p.heightMm.toFixed(0)}mm${bailTag}${shrinkTag}${sprueTag}.stl`;
 }
 
 function rebuildPendant(fitCamera = false) {
   const p = state.pendant;
+  const isLetter = p.shape === 'letter';
+  els.pendantLetterOptions.classList.toggle('hidden', !isLetter);
+  els.pendantLetterNudgeWrap.classList.toggle('hidden', !isLetter || p.letterBailLayout !== 'single');
+  els.pendantLetterNudgeVal.textContent = `${p.letterBailOffsetPct > 0 ? '+' : ''}${p.letterBailOffsetPct}%`;
+
   els.pendantWidthVal.textContent = `${p.widthMm.toFixed(1)} mm`;
   els.pendantHeightVal.textContent = `${p.heightMm.toFixed(1)} mm`;
   els.pendantThickVal.textContent = `${p.thicknessMm.toFixed(1)} mm`;
@@ -1127,6 +1187,10 @@ function rebuildPendant(fitCamera = false) {
 
   pendantGeometry = generatePendantPatternGeometry({
     shape: p.shape,
+    letterChar: p.letterChar,
+    letterFont: p.letterFont,
+    letterBailLayout: p.letterBailLayout,
+    letterBailOffsetPct: p.letterBailOffsetPct,
     profile: p.profile,
     bailStyle: p.bailStyle,
     bailHoleDiamMm: p.bailHoleDiamMm,
@@ -1143,6 +1207,8 @@ function rebuildPendant(fitCamera = false) {
     sprueLengthMm: p.sprueLengthMm,
     printOrientation: p.printOrientation,
   });
+
+  els.pendantBalanceNote.textContent = pendantGeometry.userData?.balanceInfo?.note || '';
 
   if (state.mode === 'pendant') {
     setPullAxisUI(p.includeSprue && p.printOrientation === 'upright' ? 'y' : 'z');
@@ -1605,7 +1671,9 @@ function updateMetricsUI(geometry, scale) {
     auditSingleSided = state.creator.patternMode !== 'full';
   } else if (state.mode === 'pendant') {
     auditAxis = state.pendant.includeSprue && state.pendant.printOrientation === 'upright' ? 'y' : 'z';
-    auditSingleSided = state.pendant.profile !== 'double_sided' && auditAxis === 'z';
+    auditSingleSided =
+      (state.pendant.shape === 'letter' || state.pendant.profile !== 'double_sided') &&
+      auditAxis === 'z';
   }
   const undercut = auditMeshUndercuts(geometry, { pullAxis: auditAxis, singleSided: auditSingleSided });
   if (undercut.cleanRelease) {
@@ -1684,7 +1752,17 @@ function updateMetricsUI(geometry, scale) {
     if (c.patternMode === 'full') {
       checks.push({
         cls: 'tip',
-        text: 'Using an FDM printer? Try “Split Pair ×2” to print flat-backed halves with zero supports, then sand lightly before pressing.',
+        text: 'Using an FDM printer? Try “Split Pair ×2” (flat halves) or “Split Crown / Shank” (intact Signet face facing straight up) to print without supports.',
+      });
+    } else if (c.patternMode === 'split_crown_shank') {
+      checks.push({
+        cls: 'ok',
+        text: 'Crown / Shank split (Y = 0) keeps the Signet face & raised lettering intact facing straight up (+Z). For sand casting, pack a cylindrical finger-hole core/dowel or glue both flat-printed halves into a master pattern.',
+      });
+    } else if (c.patternMode === 'split_face_lr') {
+      checks.push({
+        cls: 'ok',
+        text: 'Split Across Face (L / R ×2, X = 0) lays both cut faces flush on Z = 0 for support-free printing. Use a cylindrical sand core/dowel for the inner finger arch or glue the halves before ramming.',
       });
     } else {
       checks.push({
@@ -1706,6 +1784,12 @@ function updateMetricsUI(geometry, scale) {
     }
   } else if (state.mode === 'pendant') {
     const p = state.pendant;
+    if (p.shape === 'letter' && pendantGeometry?.userData?.balanceInfo?.note) {
+      checks.push({
+        cls: 'ok',
+        text: pendantGeometry.userData.balanceInfo.note,
+      });
+    }
     if (p.thicknessMm < 2.0) {
       checks.push({
         cls: 'warn',
@@ -1717,7 +1801,7 @@ function updateMetricsUI(geometry, scale) {
         text: `Thickness (${p.thicknessMm.toFixed(1)} mm) & ${p.draftAngleDeg.toFixed(1)}° draft are well suited for clean Delft clay impressions.`,
       });
     }
-    if (p.profile === 'double_sided') {
+    if (p.shape !== 'letter' && p.profile === 'double_sided') {
       checks.push({
         cls: 'tip',
         text: 'Double-Sided Pillow parts along the mid-plane — press halfway into drag sand, dust parting powder, then ram the cope.',
@@ -1830,9 +1914,25 @@ function setMode(mode) {
   updateDisplayMesh(false);
 }
 
-function exportActiveStl() {
+function activeModelHasSprue() {
+  if (state.mode === 'creator') return Boolean(state.creator.includeSprue);
+  if (state.mode === 'pendant') return Boolean(state.pendant.includeSprue);
+  const f = getActiveViewerFile();
+  return Boolean(state.viewer.includeSprue || f?.existingSprue?.detected);
+}
+
+function closeNoSprueModal() {
+  els.noSprueModal.classList.add('hidden');
+}
+
+function exportActiveStl(bypassSprueAlert = false) {
   const { geometry, scale } = getActiveGeometryAndScale();
   if (!geometry) return;
+
+  if (!bypassSprueAlert && !activeModelHasSprue()) {
+    els.noSprueModal.classList.remove('hidden');
+    return;
+  }
 
   if (state.mode === 'creator') {
     const filename = buildExportFilename();
@@ -1913,12 +2013,17 @@ function initUi() {
   els.draftAngle.value = String(state.creator.draftAngleDeg);
   els.signetFaceWidth.value = String(state.creator.signetFaceWidthMm);
   els.signetTopThick.value = String(state.creator.signetTopThicknessMm);
+  els.signetTextInput.value = state.creator.signetText;
+  els.signetTextScale.value = String(state.creator.signetTextScalePct);
+  els.signetTextHeight.value = String(state.creator.signetTextHeightMm);
   els.includeSprue.checked = state.creator.includeSprue;
   els.includeVents.checked = state.creator.includeVents;
   els.creatorSprueStyle.value = state.creator.sprueStyle;
   els.sprueDiam.value = String(state.creator.sprueDiameterMm);
   els.sprueLen.value = String(state.creator.sprueLengthMm);
 
+  els.pendantLetterInput.value = state.pendant.letterChar;
+  els.pendantLetterNudge.value = String(state.pendant.letterBailOffsetPct);
   els.pendantWidth.value = String(state.pendant.widthMm);
   els.pendantHeight.value = String(state.pendant.heightMm);
   els.pendantThick.value = String(state.pendant.thicknessMm);
@@ -1956,6 +2061,17 @@ function initUi() {
   els.alloyPreset.value = state.creator.alloyId;
   els.pendantAlloyPreset.value = state.pendant.alloyId;
   els.alloyNote.textContent = ALLOYS.find((a) => a.id === state.creator.alloyId)?.notes || '';
+
+  // Populate Jewelry Font dropdowns (Signet & Letter Pendant)
+  for (const font of JEWELRY_FONTS) {
+    const opt = document.createElement('option');
+    opt.value = font.id;
+    opt.textContent = font.name;
+    els.signetFontSelect.appendChild(opt);
+    els.pendantLetterFont.appendChild(opt.cloneNode(true));
+  }
+  els.signetFontSelect.value = state.creator.signetFont;
+  els.pendantLetterFont.value = state.pendant.letterFont;
 
   // Populate Band Profile buttons
   for (const prof of RING_PROFILES) {
@@ -2242,6 +2358,42 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
+  els.signetTextInput.addEventListener('input', () => {
+    state.creator.signetText = els.signetTextInput.value;
+    rebuildCreatorRing(false);
+  });
+
+  els.signetTextClear.addEventListener('click', () => {
+    state.creator.signetText = '';
+    els.signetTextInput.value = '';
+    rebuildCreatorRing(false);
+  });
+
+  els.signetFontSelect.addEventListener('change', () => {
+    state.creator.signetFont = els.signetFontSelect.value;
+    rebuildCreatorRing(false);
+  });
+
+  els.signetTextScale.addEventListener('input', () => {
+    state.creator.signetTextScalePct = parseFloat(els.signetTextScale.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.signetTextHeight.addEventListener('input', () => {
+    state.creator.signetTextHeightMm = parseFloat(els.signetTextHeight.value);
+    rebuildCreatorRing(false);
+  });
+
+  els.signetTextRotGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-trot]');
+    if (!btn) return;
+    state.creator.signetTextRotationDeg = parseFloat(btn.dataset.trot);
+    for (const b of els.signetTextRotGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    rebuildCreatorRing(false);
+  });
+
   els.bandWidth.addEventListener('input', () => {
     state.creator.bandWidthMm = parseFloat(els.bandWidth.value);
     rebuildCreatorRing(false);
@@ -2287,10 +2439,10 @@ function initUi() {
     const btn = e.target.closest('[data-mode]');
     if (!btn) return;
     state.creator.patternMode = btn.dataset.mode;
-    for (const b of els.patternModeGroup.querySelectorAll('.seg-btn')) {
+    for (const b of els.patternModeGroup.querySelectorAll('[data-mode]')) {
       b.classList.toggle('active', b === btn);
     }
-    rebuildCreatorRing(true);
+    rebuildCreatorRing(false);
   });
 
   els.orientationGroup.addEventListener('click', (e) => {
@@ -2329,11 +2481,53 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
-  // Export & Send to Viewer
-  els.headerExportBtn.addEventListener('click', exportActiveStl);
-  els.creatorExportBtn.addEventListener('click', exportActiveStl);
-  els.pendantExportBtn.addEventListener('click', exportActiveStl);
-  els.viewerExportBtn.addEventListener('click', exportActiveStl);
+  // Export & No-Sprue Confirmation Modal
+  els.headerExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.creatorExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.pendantExportBtn.addEventListener('click', () => exportActiveStl(false));
+  els.viewerExportBtn.addEventListener('click', () => exportActiveStl(false));
+
+  els.noSprueExportAnywayBtn.addEventListener('click', () => {
+    closeNoSprueModal();
+    exportActiveStl(true);
+  });
+  els.noSprueCancelBtn.addEventListener('click', closeNoSprueModal);
+  els.noSprueModal.addEventListener('click', (e) => {
+    if (e.target === els.noSprueModal) closeNoSprueModal();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !els.noSprueModal.classList.contains('hidden')) {
+      closeNoSprueModal();
+    }
+  });
+  els.noSprueAddBtn.addEventListener('click', () => {
+    closeNoSprueModal();
+    // Switch mobile drawer back to Design Controls if user was on Specs
+    els.workspace.classList.remove('mobile-show-specs');
+    for (const b of els.mobileDrawerTabs.querySelectorAll('.mobile-drawer-tab')) {
+      b.classList.toggle('active', b.dataset.mpanel === 'controls');
+    }
+    if (state.mode === 'creator') {
+      state.creator.includeSprue = true;
+      els.includeSprue.checked = true;
+      if (state.creator.patternMode === 'full') {
+        state.creator.printOrientation = 'upright';
+      }
+      rebuildCreatorRing(false);
+      els.includeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (state.mode === 'pendant') {
+      state.pendant.includeSprue = true;
+      els.pendantIncludeSprue.checked = true;
+      rebuildPendant(false);
+      els.pendantIncludeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (state.mode === 'viewer' && !els.viewerIncludeSprue.disabled) {
+      state.viewer.includeSprue = true;
+      els.viewerIncludeSprue.checked = true;
+      els.viewerSprueOptions.classList.remove('hidden');
+      updateDisplayMesh(false);
+      els.viewerIncludeSprue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
 
   const sendCurrentPatternToViewer = () => {
     if (!creatorGeometry) return;
@@ -2355,6 +2549,31 @@ function initUi() {
   });
 
   // Pendant Creator Controls
+  els.pendantLetterInput.addEventListener('input', () => {
+    state.pendant.letterChar = els.pendantLetterInput.value || 'A';
+    rebuildPendant(false);
+  });
+
+  els.pendantLetterFont.addEventListener('change', () => {
+    state.pendant.letterFont = els.pendantLetterFont.value;
+    rebuildPendant(false);
+  });
+
+  els.pendantLetterBailLayout.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-lblayout]');
+    if (!btn) return;
+    state.pendant.letterBailLayout = btn.dataset.lblayout;
+    for (const b of els.pendantLetterBailLayout.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    rebuildPendant(false);
+  });
+
+  els.pendantLetterNudge.addEventListener('input', () => {
+    state.pendant.letterBailOffsetPct = parseFloat(els.pendantLetterNudge.value);
+    rebuildPendant(false);
+  });
+
   els.pendantBailHole.addEventListener('input', () => {
     state.pendant.bailHoleDiamMm = parseFloat(els.pendantBailHole.value);
     rebuildPendant(false);

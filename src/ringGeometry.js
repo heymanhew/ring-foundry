@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildDraftedTextGeometry } from './fonts.js';
 
 /**
  * Parametric, strictly watertight manifold BufferGeometry generator for sand-casting ring patterns.
@@ -240,7 +241,7 @@ function evalSignetFaceNorm(shape, x, z, faceHalfW) {
 /**
  * Generates a single swept ring BufferGeometry (either full ring or single split half).
  */
-function buildSingleRingGeometry(params, halfOnly) {
+function buildSingleRingGeometry(params, halfOnly, thetaRange = null) {
   const {
     profile = 'comfort',
     innerDiameterMm = 18.14,
@@ -261,6 +262,7 @@ function buildSingleRingGeometry(params, halfOnly) {
   const isSignet = profile === 'signet';
   const isCathedral = profile === 'cathedral';
   const isTapered = profile === 'tapered';
+  const isArc = Array.isArray(thetaRange);
 
   const baseProfile = isSignet
     ? signetShape === 'flattop'
@@ -269,7 +271,11 @@ function buildSingleRingGeometry(params, halfOnly) {
     : profile;
 
   const slices = [];
-  const N_theta = isSignet ? Math.max(radialSegments, 192) : isCathedral ? Math.max(radialSegments, 160) : radialSegments;
+  const fullSteps = isSignet ? Math.max(radialSegments, 192) : isCathedral ? Math.max(radialSegments, 160) : radialSegments;
+  const thetaStart = isArc ? thetaRange[0] : 0;
+  const thetaEnd = isArc ? thetaRange[1] : Math.PI * 2;
+  const arcSteps = isArc ? Math.max(32, Math.round(fullSteps * Math.abs(thetaEnd - thetaStart) / (Math.PI * 2))) : fullSteps;
+  const sliceCount = isArc ? arcSteps + 1 : fullSteps;
   const localProfileSamples = isSignet ? Math.max(profileSamples, 32) : profileSamples;
 
   const taperFrac = clamp(bottomTaperPct / 100, 0, 0.6);
@@ -288,8 +294,10 @@ function buildSingleRingGeometry(params, halfOnly) {
   const cathedralRise = Math.max(2.2, wallThicknessMm * 1.15);
   const cathedralTopY = innerRadius + wallThicknessMm + cathedralRise - 0.55;
 
-  for (let i = 0; i < N_theta; i++) {
-    const theta = (i / N_theta) * Math.PI * 2;
+  for (let i = 0; i < sliceCount; i++) {
+    const theta = isArc
+      ? thetaStart + (i / arcSteps) * (thetaEnd - thetaStart)
+      : (i / fullSteps) * Math.PI * 2;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
     const s = 0.5 * (1 + sinT); // 0 at bottom (6 o'clock), 1 at top (12 o'clock)
@@ -396,10 +404,11 @@ function buildSingleRingGeometry(params, halfOnly) {
   }
 
   const N_prof = slices[0].length;
-  const positions = new Float32Array(N_theta * N_prof * 3);
+  const extraCapVerts = isArc ? 2 : 0;
+  const positions = new Float32Array((sliceCount * N_prof + extraCapVerts) * 3);
   const indices = [];
 
-  for (let i = 0; i < N_theta; i++) {
+  for (let i = 0; i < sliceCount; i++) {
     for (let j = 0; j < N_prof; j++) {
       const idx = (i * N_prof + j) * 3;
       const p = slices[i][j];
@@ -409,8 +418,9 @@ function buildSingleRingGeometry(params, halfOnly) {
     }
   }
 
-  for (let i = 0; i < N_theta; i++) {
-    const iNext = (i + 1) % N_theta;
+  const quadSegments = isArc ? arcSteps : fullSteps;
+  for (let i = 0; i < quadSegments; i++) {
+    const iNext = isArc ? i + 1 : (i + 1) % fullSteps;
     for (let j = 0; j < N_prof; j++) {
       const jNext = (j + 1) % N_prof;
       const a = i * N_prof + j;
@@ -423,19 +433,117 @@ function buildSingleRingGeometry(params, halfOnly) {
     }
   }
 
+  if (isArc) {
+    // Cap cut face at i = 0 (outward normal = -dP/dtheta)
+    const cap0Idx = sliceCount * N_prof;
+    let c0x = 0, c0y = 0, c0z = 0;
+    for (let j = 0; j < N_prof; j++) {
+      c0x += slices[0][j][0];
+      c0y += slices[0][j][1];
+      c0z += slices[0][j][2];
+    }
+    positions[cap0Idx * 3] = c0x / N_prof;
+    positions[cap0Idx * 3 + 1] = c0y / N_prof;
+    positions[cap0Idx * 3 + 2] = c0z / N_prof;
+    for (let j = 0; j < N_prof; j++) {
+      const jNext = (j + 1) % N_prof;
+      indices.push(cap0Idx, jNext, j);
+    }
+
+    // Cap cut face at i = arcSteps (outward normal = +dP/dtheta)
+    const capEndIdx = sliceCount * N_prof + 1;
+    const endOff = arcSteps * N_prof;
+    let c1x = 0, c1y = 0, c1z = 0;
+    for (let j = 0; j < N_prof; j++) {
+      c1x += slices[arcSteps][j][0];
+      c1y += slices[arcSteps][j][1];
+      c1z += slices[arcSteps][j][2];
+    }
+    positions[capEndIdx * 3] = c1x / N_prof;
+    positions[capEndIdx * 3 + 1] = c1y / N_prof;
+    positions[capEndIdx * 3 + 2] = c1z / N_prof;
+    for (let j = 0; j < N_prof; j++) {
+      const jNext = (j + 1) % N_prof;
+      indices.push(capEndIdx, endOff + j, endOff + jNext);
+    }
+  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(indices);
 
-  // Shift so lowest Z sits cleanly on Z = 0 (build plate)
-  geo.computeBoundingBox();
-  const minZ = geo.boundingBox.min.z;
-  if (Math.abs(minZ) > 1e-6) {
-    geo.translate(0, 0, -minZ);
+  // Store canonical signet table height for raised lettering placement before Z shift
+  geo.userData.yTable = yTable;
+  geo.userData.zCenterOffset = 0;
+
+  // Shift so lowest Z sits cleanly on Z = 0 (build plate) for non-arc full/split-flat rings
+  if (!isArc) {
+    geo.computeBoundingBox();
+    const minZ = geo.boundingBox.min.z;
+    if (Math.abs(minZ) > 1e-6) {
+      geo.translate(0, 0, -minZ);
+      geo.userData.zCenterOffset = -minZ;
+    }
   }
 
   geo.computeVertexNormals();
   return geo;
+}
+
+/**
+ * Builds raised, drafted relief lettering positioned cleanly on the flat Signet bezel table (Y = yTable).
+ * Returned geometry is in canonical unrotated ring coordinates (signet face at +Y, band center at zCenter).
+ */
+function buildSignetTextGeometry(params, yTable, zCenter) {
+  const {
+    profile = 'comfort',
+    signetText = '',
+    signetFont = 'bookman',
+    signetFaceWidthMm = 12.0,
+    signetShape = 'oval',
+    signetTextScalePct = 62,
+    signetTextHeightMm = 0.75,
+    signetTextRotationDeg = 0,
+  } = params;
+
+  const clean = String(signetText || '').trim().slice(0, 3);
+  if (profile !== 'signet' || !clean) return null;
+
+  const scaleFrac = clamp(signetTextScalePct / 100, 0.3, 0.92);
+  const availZ = signetFaceWidthMm * 0.78 * scaleFrac;
+  const availX =
+    signetFaceWidthMm *
+    (signetShape === 'rectangle' ? 1.05 : signetShape === 'oval' ? 0.92 : 0.78) *
+    scaleFrac;
+
+  const embed = 0.38;
+  const reliefH = clamp(signetTextHeightMm, 0.25, 1.6);
+  const totalDepth = reliefH + embed;
+
+  const textGeo = buildDraftedTextGeometry({
+    text: clean,
+    fontId: signetFont,
+    targetHeightMm: availZ,
+    maxWidthMm: availX,
+    thicknessMm: totalDepth,
+    bevelMm: Math.min(0.24, reliefH * 0.38),
+    draftDeg: 6.0,
+    curveSegments: 8,
+  });
+  if (!textGeo) return null;
+
+  // Map XY text (extruding +Z) onto the horizontal XZ signet bezel table (extruding +Y!)
+  textGeo.rotateX(-Math.PI / 2);
+  if (signetTextRotationDeg) {
+    textGeo.rotateY((signetTextRotationDeg * Math.PI) / 180);
+  }
+
+  // Embed base `embed` mm down into Y = yTable so it fuses solidly with the bezel
+  textGeo.computeBoundingBox();
+  const minY = textGeo.boundingBox.min.y;
+  textGeo.translate(0, yTable - embed - minY, zCenter);
+  textGeo.computeVertexNormals();
+  return textGeo;
 }
 
 /**
@@ -616,6 +724,22 @@ function buildStyledSprue({
     return R - Math.sqrt(Math.max(0.01, R * R - uClamped * uClamped));
   };
 
+  if (style === 'cylinder') {
+    // Non-tapered solid straight cylinder sprue
+    return buildLoftedTube({
+      baseCenter,
+      uAxis: u,
+      dirIn,
+      wAxis: w,
+      totalLength: totalLen,
+      evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
+      evalTopArch: null,
+      halfOnly,
+      lengthSteps: 10,
+      radialSteps: 36,
+    });
+  }
+
   if (style === 'cone') {
     const rBase = rNeck * 1.7;
     const rGate = rNeck;
@@ -756,7 +880,7 @@ function buildStyledSprue({
  * Builds a closed, watertight pouring sprue for Ring Pattern Creator (in Z-up coordinates)
  * attached to the bottom of the shank (theta = -PI/2, y < 0).
  */
-function buildSprueGeometry(params, ringGeo) {
+function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
   const {
     innerDiameterMm = 18.14,
     wallThicknessMm = 2.2,
@@ -769,7 +893,7 @@ function buildSprueGeometry(params, ringGeo) {
   } = params;
 
   ringGeo.computeBoundingBox();
-  const halfOnly = patternMode !== 'full';
+  const halfOnly = forceHalfOnly !== null ? forceHalfOnly : patternMode !== 'full';
   const zMid = halfOnly ? 0 : 0.5 * (ringGeo.boundingBox.min.z + ringGeo.boundingBox.max.z);
   const rBottom = innerDiameterMm / 2 + wallThicknessMm;
   const bottomShankWidth = Math.max(1.8, bandWidthMm * (1 - clamp(bottomTaperPct / 100, 0, 0.6)));
@@ -1017,7 +1141,12 @@ export function getSprueBaseQuaternion(attachSide = '-y') {
 
 /**
  * Main entry point: generates the complete ring pattern BufferGeometry in Z-up millimeter coordinates.
- * patternMode: 'full' | 'split_half' | 'split_pair'
+ * patternMode:
+ *  - 'full'              : 1-piece full ring
+ *  - 'split_half'        : single flat-backed half cut on Z = 0
+ *  - 'split_pair'        : two flat-backed halves cut on Z = 0 side-by-side
+ *  - 'split_crown_shank' : split across 3 & 9 o'clock (Y = 0): intact Signet/Crown half facing UP + Shank half side-by-side
+ *  - 'split_face_lr'     : split across the face through 12 & 6 o'clock (X = 0): Left + Right halves flat on Z = 0 side-by-side
  * printOrientation: 'flat' | 'upright' (standing on flat sprue end / bottom shank at Z = 0)
  */
 export function generateRingPatternGeometry(params) {
@@ -1027,10 +1156,117 @@ export function generateRingPatternGeometry(params) {
     includeVents = false,
     printOrientation = 'flat',
   } = params;
+
+  // --- New Jeweler Split Modes: Split Crown/Shank (Y=0) & Split Across Face L/R (X=0) ---
+  if (patternMode === 'split_crown_shank' || patternMode === 'split_face_lr') {
+    const isCrownShank = patternMode === 'split_crown_shank';
+    const halfA = isCrownShank
+      ? buildSingleRingGeometry(params, false, [0, Math.PI]) // Top Crown / Signet Face half (y >= 0)
+      : buildSingleRingGeometry(params, false, [-Math.PI / 2, Math.PI / 2]); // Right half (x >= 0)
+    const halfB = isCrownShank
+      ? buildSingleRingGeometry(params, false, [Math.PI, Math.PI * 2]) // Bottom Shank half (y <= 0)
+      : buildSingleRingGeometry(params, false, [Math.PI / 2, Math.PI * 1.5]); // Left half (x <= 0)
+
+    let partA = halfA;
+    let partB = halfB;
+
+    // Attach raised Signet text onto the intact Crown half in Split Crown/Shank mode!
+    if (isCrownShank) {
+      const textGeo = buildSignetTextGeometry(params, halfA.userData.yTable, 0);
+      if (textGeo) {
+        partA = mergeGeometries([halfA, textGeo]);
+        halfA.dispose();
+        textGeo.dispose();
+      }
+      // Optional full round sprue attaches cleanly onto the full-width bottom of the Shank half (y <= 0)
+      if (includeSprue) {
+        const sprueGeo = buildSprueGeometry(params, halfB, false);
+        partB = mergeGeometries([halfB, sprueGeo]);
+        halfB.dispose();
+        sprueGeo.dispose();
+      }
+      // Lay both cut faces (y = 0) dead flat on Z = 0 (Signet Face + Letter face straight UP toward +Z!)
+      partA.rotateX(Math.PI / 2);
+      partB.rotateX(-Math.PI / 2);
+    } else {
+      // Optional half-sprues cut cleanly on X = 0 so Left & Right halves join into a complete 6 o'clock sprue!
+      if (includeSprue) {
+        const rBottom = params.innerDiameterMm / 2 + params.wallThicknessMm;
+        const bottomShankWidth = Math.max(
+          1.8,
+          params.bandWidthMm * (1 - clamp((params.bottomTaperPct || 0) / 100, 0, 0.6))
+        );
+        const commonSprueOpts = {
+          style: params.sprueStyle || 'bell',
+          contactPoint: new THREE.Vector3(0, -rBottom, 0),
+          outDir: new THREE.Vector3(0, -1, 0),
+          sprueDiameterMm: params.sprueDiameterMm || 3.5,
+          sprueLengthMm: params.sprueLengthMm || 14.0,
+          embedMm: Math.min(1.0, params.wallThicknessMm * 0.52),
+          ringOuterRadiusMm: rBottom,
+          maxBandHalfWidthMm: bottomShankWidth * 0.5,
+          halfOnly: true,
+        };
+        // Right half (x >= 0): wAxis = +X, uAxis = -Z => uAxis x (+Y) = +X
+        const sprueA = buildStyledSprue({
+          ...commonSprueOpts,
+          uAxis: new THREE.Vector3(0, 0, -1),
+          wAxis: new THREE.Vector3(1, 0, 0),
+        });
+        partA = mergeGeometries([halfA, sprueA]);
+        halfA.dispose();
+        sprueA.dispose();
+
+        // Left half (x <= 0): wAxis = -X, uAxis = +Z => uAxis x (+Y) = -X
+        const sprueB = buildStyledSprue({
+          ...commonSprueOpts,
+          uAxis: new THREE.Vector3(0, 0, 1),
+          wAxis: new THREE.Vector3(-1, 0, 0),
+        });
+        partB = mergeGeometries([halfB, sprueB]);
+        halfB.dispose();
+        sprueB.dispose();
+      }
+      // Lay both cut faces (x = 0) dead flat on Z = 0
+      partA.rotateY(-Math.PI / 2);
+      partB.rotateY(Math.PI / 2);
+    }
+
+    // Ground & arrange both halves neatly side-by-side along X with a 6 mm gap
+    for (const g of [partA, partB]) {
+      g.computeBoundingBox();
+      const b = g.boundingBox;
+      g.translate(-0.5 * (b.min.x + b.max.x), -0.5 * (b.min.y + b.max.y), -b.min.z);
+      g.computeBoundingBox();
+    }
+    const wA = partA.boundingBox.max.x - partA.boundingBox.min.x;
+    const wB = partB.boundingBox.max.x - partB.boundingBox.min.x;
+    const gap = 6.0;
+    partA.translate(-(wA * 0.5 + gap * 0.5), 0, 0);
+    partB.translate(wB * 0.5 + gap * 0.5, 0, 0);
+
+    const combined = mergeGeometries([partA, partB]);
+    partA.dispose();
+    partB.dispose();
+
+    combined.computeBoundingBox();
+    const cb = combined.boundingBox;
+    combined.translate(-0.5 * (cb.min.x + cb.max.x), -0.5 * (cb.min.y + cb.max.y), -cb.min.z);
+    combined.computeBoundingBox();
+    return combined;
+  }
+
+  // --- Classic Full Ring / Split Flat Half / Split Flat Pair (Z = 0) ---
   const halfOnly = patternMode !== 'full';
 
   const baseRing = buildSingleRingGeometry(params, halfOnly);
   const parts = [baseRing];
+
+  // Attach raised Signet lettering on Full Ring
+  if (!halfOnly) {
+    const textGeo = buildSignetTextGeometry(params, baseRing.userData.yTable, baseRing.userData.zCenterOffset);
+    if (textGeo) parts.push(textGeo);
+  }
 
   if (includeSprue) {
     parts.push(buildSprueGeometry(params, baseRing));

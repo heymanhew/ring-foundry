@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, buildAttachedSprueGeometry, getSprueBaseQuaternion } from './ringGeometry.js';
+import { buildDraftedTextGeometry, computeMeshCenterOfMassXY } from './fonts.js';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -20,6 +21,7 @@ export const PENDANT_SHAPES = [
   { id: 'octagon', name: 'Octagon', description: '8-sided chamfered geometric medallion.' },
   { id: 'diamond', name: 'Diamond / Kite', description: 'Sharp faceted kite/diamond silhouette with eased points.' },
   { id: 'heart', name: 'Heart', description: 'Softly sculpted heart with castable top cleft and full draft.' },
+  { id: 'letter', name: 'Letter / Initial', description: 'Custom A–Z initial pendant with automatic Center-of-Mass balanced top bail(s).' },
 ];
 
 export const PENDANT_PROFILES = [
@@ -648,10 +650,387 @@ function buildBailGeometry(params, bodyGeo) {
 }
 
 /**
- * Main entry point: generates a 100% watertight, zero-undercut pendant pattern BufferGeometry (Z-up mm).
+ * Builds a single sand-castable top bail unit (solid tab OR drafted eyelet) centered at `(attachX, attachY)`.
+ * Automatically fuses solidly down into `attachY` with optional drafted bridge stem if `attachY < clearY`.
+ */
+function buildSingleBailAtPoint({
+  attachX,
+  attachY,
+  clearY,
+  bailStyle,
+  bailHoleDiamMm,
+  thicknessMm,
+  draftAngleDeg,
+  isDouble,
+  scaleMult = 1.0,
+}) {
+  const bailThickness = Math.min(thicknessMm, Math.max(1.8, thicknessMm * 0.85));
+  const zOffset = isDouble ? 0.5 * (thicknessMm - bailThickness) : 0;
+  const holeDiam = bailHoleDiamMm * scaleMult;
+  const dipDepth = Math.max(0, clearY - attachY);
+
+  if (bailStyle === 'solid_tab') {
+    const tabW = Math.max(4.6, holeDiam + 2.8);
+    const baseTabH = Math.max(5.4, holeDiam + 3.4);
+    const embed = 1.8;
+    const tabBottomY = attachY - embed;
+    const tabTopY = Math.max(attachY + baseTabH * 0.82, clearY + baseTabH * 0.55);
+    const tabH = tabTopY - tabBottomY;
+
+    const tabGeo = buildPendantBody({
+      shape: 'oval',
+      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      widthMm: tabW,
+      heightMm: tabH,
+      thicknessMm: bailThickness,
+      edgeBevelMm: Math.min(0.42, bailThickness * 0.2),
+      draftAngleDeg: Math.max(3.5, draftAngleDeg),
+    });
+    tabGeo.translate(attachX, 0.5 * (tabBottomY + tabTopY), zOffset);
+    return tabGeo;
+  }
+
+  // 'drilled_tab': watertight drafted eyelet torus with 0.00% undercuts
+  const innerR = Math.max(1.1, holeDiam * 0.5);
+  const wallT = Math.max(1.4, holeDiam * 0.46);
+  const outerR = innerR + wallT;
+  const draftTan = Math.tan((clamp(Math.max(4.0, draftAngleDeg), 2, 14) * Math.PI) / 180);
+  const segsTheta = 44;
+
+  const loop = [];
+  if (isDouble) {
+    const halfH = bailThickness * 0.5;
+    const dOff = Math.min(halfH * draftTan, wallT * 0.3);
+    const bev = Math.min(0.32, wallT * 0.22);
+    loop.push([outerR - dOff - bev * 0.5, -halfH]);
+    loop.push([outerR, 0]);
+    loop.push([outerR - dOff - bev * 0.5, halfH]);
+    loop.push([innerR + dOff + bev * 0.4, halfH]);
+    loop.push([innerR, 0]);
+    loop.push([innerR + dOff + bev * 0.4, -halfH]);
+  } else {
+    const dOff = Math.min(bailThickness * draftTan, wallT * 0.34);
+    const bev = Math.min(0.32, wallT * 0.22);
+    loop.push([outerR, 0]);
+    loop.push([outerR - dOff, bailThickness - bev]);
+    loop.push([outerR - dOff - bev * 0.6, bailThickness]);
+    loop.push([innerR + dOff + bev * 0.5, bailThickness]);
+    loop.push([innerR + dOff, bailThickness - bev]);
+    loop.push([innerR, 0]);
+  }
+
+  const N_prof = loop.length;
+  const positions = new Float32Array(segsTheta * N_prof * 3);
+  const indices = [];
+
+  for (let i = 0; i < segsTheta; i++) {
+    const th = (i / segsTheta) * Math.PI * 2;
+    const cosT = Math.cos(th);
+    const sinT = Math.sin(th);
+    for (let j = 0; j < N_prof; j++) {
+      const idx = (i * N_prof + j) * 3;
+      const [r, z] = loop[j];
+      positions[idx] = r * cosT;
+      positions[idx + 1] = r * sinT;
+      positions[idx + 2] = z + (isDouble ? bailThickness * 0.5 : 0);
+    }
+  }
+
+  for (let i = 0; i < segsTheta; i++) {
+    const iNext = (i + 1) % segsTheta;
+    for (let j = 0; j < N_prof; j++) {
+      const jNext = (j + 1) % N_prof;
+      const a = i * N_prof + j;
+      const b = iNext * N_prof + j;
+      const c = iNext * N_prof + jNext;
+      const d = i * N_prof + jNext;
+      indices.push(a, b, c);
+      indices.push(a, c, d);
+    }
+  }
+
+  const eyelet = new THREE.BufferGeometry();
+  eyelet.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  eyelet.setIndex(indices);
+
+  const eyeletCenterY =
+    dipDepth > 0.6
+      ? Math.max(attachY + innerR + wallT * 0.42, clearY + innerR * 0.2)
+      : attachY + innerR + wallT * 0.22;
+  eyelet.translate(attachX, eyeletCenterY, zOffset);
+  eyelet.computeVertexNormals();
+
+  const eyeletBottomY = eyeletCenterY - outerR;
+  if (eyeletBottomY > attachY - 0.8) {
+    const stemBottomY = attachY - 1.9;
+    const stemTopY = eyeletCenterY - innerR - wallT * 0.2;
+    const stemH = Math.max(2.2, stemTopY - stemBottomY);
+    const stemW = Math.max(3.2, wallT * 2.0);
+    const stemGeo = buildPendantBody({
+      shape: 'dogtag',
+      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      widthMm: stemW,
+      heightMm: stemH,
+      thicknessMm: bailThickness,
+      edgeBevelMm: Math.min(0.38, bailThickness * 0.18),
+      draftAngleDeg: Math.max(3.5, draftAngleDeg),
+    });
+    stemGeo.translate(attachX, 0.5 * (stemBottomY + stemTopY), zOffset);
+    const combinedBail = mergeGeometries([eyelet, stemGeo]);
+    eyelet.dispose();
+    stemGeo.dispose();
+    return combinedBail;
+  }
+
+  return eyelet;
+}
+
+/**
+ * Analyzes a Letter Pendant's exact 2D Center of Mass (X_com) and top roofline islands
+ * to automatically place balanced top bail(s) without distorting or altering the letter!
+ *
+ * - Closed-top letters (A, B, C, D, E, F, G, I, O, P, Q, R, S, T, Z): single bail snapped directly to X_com.
+ * - Split-top / open-top letters (H, K, M, N, U, V, X, Y): Twin balanced top bails on left & right peaks
+ *   so a chain threads through both top tips and the letter hangs 100% level without extra bars!
+ * - Single-stem asymmetric letters (L, J): single bail placed on the top stem shoulder closest to X_com.
+ */
+function buildBalancedLetterBails(params, bodyGeo) {
+  const {
+    bailStyle = 'solid_tab',
+    bailHoleDiamMm = 3.6,
+    letterBailLayout = 'auto', // 'auto' | 'single' | 'twin'
+    letterBailOffsetPct = 0, // manual X nudge (-100..+100%)
+    thicknessMm = 3.2,
+    draftAngleDeg = 4.0,
+  } = params;
+
+  if (bailStyle === 'none') {
+    return { geo: null, balanceInfo: { strategy: 'none', note: 'No bail (plain letter blank).' } };
+  }
+
+  bodyGeo.computeBoundingBox();
+  const box = bodyGeo.boundingBox;
+  const minX = box.min.x;
+  const maxX = box.max.x;
+  const maxY = box.max.y;
+  const spanX = Math.max(2, maxX - minX);
+  const spanY = Math.max(4, maxY - box.min.y);
+  const zProbe = Math.min(0.4, thicknessMm * 0.28);
+
+  const com = computeMeshCenterOfMassXY(bodyGeo);
+
+  // Sample top roofline across 72 vertical downward rays at z = zProbe
+  const tmpMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const tmpMesh = new THREE.Mesh(bodyGeo, tmpMat);
+  tmpMesh.updateMatrixWorld(true);
+  const rc = new THREE.Raycaster();
+
+  const samples = 72;
+  const xs = [];
+  const ys = [];
+  for (let i = 0; i < samples; i++) {
+    const x = minX + ((i + 0.5) / samples) * spanX;
+    rc.set(new THREE.Vector3(x, maxY + 10, zProbe), new THREE.Vector3(0, -1, 0));
+    const hits = rc.intersectObject(tmpMesh, false);
+    xs.push(x);
+    ys.push(hits.length > 0 ? hits[0].point.y : -Infinity);
+  }
+  tmpMat.dispose();
+
+  // Identify contiguous "crown islands" reaching within the top 18% of letter height
+  const crownThreshold = maxY - spanY * 0.18;
+  const islands = [];
+  let cur = null;
+  for (let i = 0; i < samples; i++) {
+    if (ys[i] >= crownThreshold) {
+      if (!cur) {
+        cur = { startIdx: i, endIdx: i, minX: xs[i], maxX: xs[i], peakY: ys[i], peakX: xs[i] };
+      } else {
+        cur.endIdx = i;
+        cur.maxX = xs[i];
+        if (ys[i] > cur.peakY) {
+          cur.peakY = ys[i];
+          cur.peakX = xs[i];
+        }
+      }
+    } else if (cur) {
+      islands.push(cur);
+      cur = null;
+    }
+  }
+  if (cur) islands.push(cur);
+
+  // Merge tiny micro-gaps (< 1.0 mm) caused by aliasing or hairline notches on a single top bar
+  const mergedIslands = [];
+  for (const isl of islands) {
+    const prev = mergedIslands[mergedIslands.length - 1];
+    if (prev && isl.minX - prev.maxX < 1.0) {
+      prev.endIdx = isl.endIdx;
+      prev.maxX = isl.maxX;
+      if (isl.peakY > prev.peakY) {
+        prev.peakY = isl.peakY;
+        prev.peakX = isl.peakX;
+      }
+    } else {
+      mergedIslands.push({ ...isl });
+    }
+  }
+
+  // Helper: sample top Y strictly on a crown island (or globally if no islands exist)
+  const sampleTopInIsland = (isl, targetX) => {
+    let bestIdx = isl.startIdx;
+    let bestDist = Infinity;
+    for (let i = isl.startIdx; i <= isl.endIdx; i++) {
+      if (ys[i] < crownThreshold) continue;
+      const d = Math.abs(xs[i] - targetX);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return { x: xs[bestIdx], y: ys[bestIdx] };
+  };
+
+  const sampleTopAtX = (targetX) => {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < samples; i++) {
+      if (ys[i] < crownThreshold) continue;
+      const d = Math.abs(xs[i] - targetX);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (!Number.isFinite(ys[bestIdx])) {
+      for (let i = 0; i < samples; i++) {
+        if (Number.isFinite(ys[i]) && Math.abs(xs[i] - targetX) < bestDist) {
+          bestDist = Math.abs(xs[i] - targetX);
+          bestIdx = i;
+        }
+      }
+    }
+    return { x: xs[bestIdx], y: ys[bestIdx] };
+  };
+
+  // Decide single vs twin top bails:
+  // Any open-top letter with 2+ distinct top peaks (H, K, M, N, U, V, W, X, Y) uses Balanced Twin Top Bails
+  // on the left & right peaks in 'auto' mode so the chain threads cleanly and the letter hangs 100% level!
+  const useTwin =
+    letterBailLayout === 'twin'
+      ? mergedIslands.length >= 2
+      : letterBailLayout === 'auto'
+        ? mergedIslands.length >= 2
+        : false;
+
+  const manualShiftMm = (clamp(letterBailOffsetPct, -100, 100) / 100) * (spanX * 0.42);
+
+  if (useTwin && mergedIslands.length >= 2) {
+    // Place balanced twin bails on the leftmost and rightmost top peaks!
+    const leftIsl = mergedIslands[0];
+    const rightIsl = mergedIslands[mergedIslands.length - 1];
+    const leftX = 0.5 * (leftIsl.minX + leftIsl.maxX);
+    const rightX = 0.5 * (rightIsl.minX + rightIsl.maxX);
+    const leftPt = sampleTopInIsland(leftIsl, leftX);
+    const rightPt = sampleTopInIsland(rightIsl, rightX);
+
+    const bailL = buildSingleBailAtPoint({
+      attachX: leftPt.x,
+      attachY: leftPt.y,
+      clearY: leftPt.y,
+      bailStyle,
+      bailHoleDiamMm,
+      thicknessMm,
+      draftAngleDeg,
+      isDouble: false,
+      scaleMult: 0.82, // sleek twin eyelets proportioned cleanly to letter peaks
+    });
+    const bailR = buildSingleBailAtPoint({
+      attachX: rightPt.x,
+      attachY: rightPt.y,
+      clearY: rightPt.y,
+      bailStyle,
+      bailHoleDiamMm,
+      thicknessMm,
+      draftAngleDeg,
+      isDouble: false,
+      scaleMult: 0.82,
+    });
+
+    const merged = mergeGeometries([bailL, bailR]);
+    bailL.dispose();
+    bailR.dispose();
+    return {
+      geo: merged,
+      balanceInfo: {
+        strategy: 'twin',
+        comX: com.x,
+        note: `Balanced Twin Top Bails on both outer peaks (keeps open-top letter 100% level without extra bars).`,
+      },
+    };
+  }
+
+  // Single top bail: target X_com (+ optional manual nudge), snapped cleanly onto nearest top crown solid point
+  const desiredX = com.x + manualShiftMm;
+  let attachPt = null;
+
+  if (mergedIslands.length > 0) {
+    // Pick the crown island point closest to desiredX (inset from island edges for a strong join)
+    let bestPt = null;
+    let bestDist = Infinity;
+    for (const isl of mergedIslands) {
+      const margin = Math.min(1.4, (isl.maxX - isl.minX) * 0.28);
+      const cx = clamp(desiredX, isl.minX + margin, isl.maxX - margin);
+      const dist = Math.abs(cx - desiredX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPt = sampleTopInIsland(isl, cx);
+      }
+    }
+    attachPt = bestPt;
+  }
+
+  if (!attachPt) {
+    attachPt = sampleTopAtX(desiredX);
+  }
+
+  const singleGeo = buildSingleBailAtPoint({
+    attachX: attachPt.x,
+    attachY: attachPt.y,
+    clearY: attachPt.y,
+    bailStyle,
+    bailHoleDiamMm,
+    thicknessMm,
+    draftAngleDeg,
+    isDouble: false,
+    scaleMult: 0.92,
+  });
+
+  const offsetFromCom = Math.abs(attachPt.x - com.x);
+  const note =
+    offsetFromCom < 1.2
+      ? `Balanced Single Top Bail aligned directly over Center of Mass (X = ${attachPt.x.toFixed(1)} mm).`
+      : `Single Top Bail anchored to nearest solid top shoulder to Center of Mass (Δ ${offsetFromCom.toFixed(1)} mm — preserves exact letter shape).`;
+
+  return {
+    geo: singleGeo,
+    balanceInfo: {
+      strategy: 'single',
+      comX: com.x,
+      attachX: attachPt.x,
+      note,
+    },
+  };
+}
+
+/**
+ * Main entry point: generates a 100% watertight, sand-castable pendant pattern BufferGeometry (Z-up mm).
  */
 export function generatePendantPatternGeometry(params) {
   const {
+    shape = 'coin',
+    letterChar = 'A',
+    letterFont = 'bookman',
     shrinkagePct = 0,
     includeSprue = false,
     includeVents = false,
@@ -670,10 +1049,34 @@ export function generatePendantPatternGeometry(params) {
     bailHoleDiamMm: (params.bailHoleDiamMm || 3.6) * shrinkMult,
   };
 
-  const body = buildPendantBody(scaledParams);
-  const parts = [body];
+  let body;
+  let bail = null;
+  let balanceInfo = null;
 
-  const bail = buildBailGeometry(scaledParams, body);
+  if (shape === 'letter') {
+    const cleanLetter = String(letterChar || 'A').trim().slice(0, 3) || 'A';
+    body = buildDraftedTextGeometry({
+      text: cleanLetter,
+      fontId: letterFont,
+      targetHeightMm: scaledParams.heightMm,
+      maxWidthMm: Math.max(scaledParams.widthMm * 1.45, scaledParams.heightMm * 1.35),
+      thicknessMm: scaledParams.thicknessMm,
+      bevelMm: scaledParams.edgeBevelMm,
+      draftDeg: scaledParams.draftAngleDeg,
+      curveSegments: 10,
+    });
+    if (!body) {
+      body = buildPendantBody({ ...scaledParams, shape: 'coin' });
+    }
+    const res = buildBalancedLetterBails(scaledParams, body);
+    bail = res.geo;
+    balanceInfo = res.balanceInfo;
+  } else {
+    body = buildPendantBody(scaledParams);
+    bail = buildBailGeometry(scaledParams, body);
+  }
+
+  const parts = [body];
   if (bail) parts.push(bail);
 
   let combined = parts.length === 1 ? body : mergeGeometries(parts);
@@ -706,6 +1109,9 @@ export function generatePendantPatternGeometry(params) {
   combined.translate(-cx, -cy, -minZ);
   combined.computeBoundingBox();
   combined.computeBoundingSphere();
+  if (balanceInfo) {
+    combined.userData.balanceInfo = balanceInfo;
+  }
 
   return combined;
 }
