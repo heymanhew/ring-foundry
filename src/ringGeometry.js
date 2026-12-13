@@ -778,7 +778,7 @@ function buildSprueGeometry(params, ringGeo) {
     wallThicknessMm = 2.2,
     bandWidthMm = 5.5,
     bottomTaperPct = 0,
-    sprueStyle = 'bell',
+    sprueStyle = 'cylinder',
     sprueDiameterMm = 3.5,
     sprueLengthMm = 14.0,
     patternMode = 'full',
@@ -877,7 +877,7 @@ function buildOrientedTaperedRod(contactPoint, outDir, gateRadius, outerRadius, 
 export function buildAttachedSprueGeometry(baseGeometry, scale = 1.0, options = {}) {
   const {
     attachSide = '-y', // '-y' | '+y' | '-x' | '+x' | '-z'
-    sprueStyle = 'bell', // 'bell' | 'cone' | 'fan' | 'ybranch'
+    sprueStyle = 'cylinder', // 'bell' | 'cone' | 'fan' | 'ybranch'
     sprueDiameterMm = 3.5,
     sprueLengthMm = 14.0,
     embedMm = 1.2,

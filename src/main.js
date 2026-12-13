@@ -86,7 +86,7 @@ const state = {
     printOrientation: 'flat', // 'flat' | 'upright'
     includeSprue: false,
     includeVents: false,
-    sprueStyle: 'bell',
+    sprueStyle: 'cylinder',
     sprueDiameterMm: 3.5,
     sprueLengthMm: 14.0,
   },
@@ -106,7 +106,7 @@ const state = {
     shrinkagePct: 1.8,
     includeSprue: false,
     overrideSprueLock: false,
-    sprueStyle: 'bell',
+    sprueStyle: 'cylinder',
     sprueDiameterMm: 3.5,
     sprueLengthMm: 14.0,
     printOrientation: 'flat', // 'flat' | 'upright'
@@ -143,7 +143,7 @@ const state = {
     },
     includeSprue: false,
     overrideSprueLock: false,
-    sprueStyle: 'bell',
+    sprueStyle: 'cylinder',
     sprueSide: '-y',
     sprueDiameterMm: 3.5,
     sprueLengthMm: 14.0,
