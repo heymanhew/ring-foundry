@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Ring Foundry Studio [DEV] — Sand-Casting Pattern Creator &amp; STL Viewer</title>
-    <script type="module" crossorigin src="./assets/index-p4d1t5ZJ.js"></script>
+    <script type="module" crossorigin src="./assets/index-BvsEFM6z.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-CGlMR-QB.css">
   </head>
   <body>
@@ -352,13 +352,15 @@
             </section>
 
             <section class="card">
-              <div class="card-head">
-                <h2>Relief Profile &amp; Bail</h2>
+              <div id="pendant-relief-section">
+                <div class="card-head">
+                  <h2>Relief Profile</h2>
+                </div>
+                <div id="pendant-profile-grid" class="profile-grid"></div>
+                <p id="pendant-profile-desc" class="hint-text mt-6"></p>
               </div>
-              <div id="pendant-profile-grid" class="profile-grid"></div>
-              <p id="pendant-profile-desc" class="hint-text mt-6"></p>
 
-              <div class="sub-card mt-10">
+              <div id="pendant-bail-card" class="sub-card mt-10">
                 <label class="field-label">Top Bail Style</label>
                 <div id="pendant-bail-group" class="seg-group full"></div>
                 <p id="pendant-bail-desc" class="hint-text mt-4"></p>
@@ -369,6 +371,11 @@
                     <span id="pendant-bail-hole-val" class="mono">3.6 mm</span>
                   </div>
                   <input id="pendant-bail-hole" type="range" min="2.4" max="6.0" step="0.2" value="3.6" />
+
+                  <label class="check-row mt-8">
+                    <input id="pendant-bail-rotate90" type="checkbox" />
+                    <span>Rotate Bail 90° (Chain Through Side)</span>
+                  </label>
                 </div>
               </div>
             </section>
@@ -919,7 +926,11 @@
               <h2>Sand-Casting Flask</h2>
               <span id="flask-fit-badge" class="val-pill good-pill">Fits ✓</span>
             </div>
-            <div class="flask-inputs">
+            <div class="seg-group full mb-8" id="flask-shape-group">
+              <button type="button" class="seg-btn active" data-fshape="rect">Rectangular</button>
+              <button type="button" class="seg-btn" data-fshape="round">Round (Ø)</button>
+            </div>
+            <div id="flask-rect-inputs" class="flask-inputs">
               <div>
                 <label for="flask-len-in">Inside L (in)</label>
                 <input id="flask-len-in" type="number" min="1.5" max="12" step="0.05" value="4.25" class="num-input full-w" />
@@ -928,6 +939,13 @@
                 <label for="flask-wid-in">Inside W (in)</label>
                 <input id="flask-wid-in" type="number" min="1.5" max="12" step="0.05" value="2.75" class="num-input full-w" />
               </div>
+            </div>
+            <div id="flask-round-inputs" class="hidden">
+              <div class="control-row">
+                <label for="flask-diam-in">Inside Diameter (in)</label>
+                <span id="flask-diam-mm-val" class="mono">63.5 mm</span>
+              </div>
+              <input id="flask-diam-in" type="number" min="1.25" max="12" step="0.05" value="2.50" class="num-input full-w mt-4" />
             </div>
             <div class="control-row mt-8">
               <span id="flask-mm-readout" class="hint-text" style="margin:0;">108.0 × 69.9 mm (12 mm safe wall)</span>
