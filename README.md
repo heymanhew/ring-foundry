@@ -1,63 +1,77 @@
 # Ring Foundry Studio
 
-Parametric 3D ring pattern generator and local `.stl` viewer/inspector designed for **sand casting jewelry** (Delft clay, Petrobond, etc.). Runs 100% locally and offline — works on **Windows**, **Linux**, and **macOS**.
+Parametric 3D jewelry pattern creator and `.stl` inspector built specifically for **sand casting** (Delft clay, Petrobond, etc.). Runs 100% in your browser — works on **desktop and mobile** with zero accounts or uploads (your STL files stay completely private on your device).
 
 ---
 
-## Quick Start on Windows
+## Use Online Right Now (No Download Required)
 
-`dist/` is already prebuilt inside this package, so **no `npm install` or internet connection is needed** to run it!
+Open Ring Foundry Studio directly in any modern browser — desktop or phone:
 
-### Option A — Double-Click (Easiest)
-1. Extract the folder anywhere on your Windows laptop (e.g. `C:\Users\<you>\ring-foundry`).
-2. Double-click **`start.bat`** (or drag-and-drop `.stl` files directly onto `start.bat` to preload them!).
-3. Your browser opens automatically to **http://127.0.0.1:4173**.
+- **Stable Version (Recommended):** **[https://heymanhew.github.io/ring-foundry/](https://heymanhew.github.io/ring-foundry/)**
+- **Developer Mode (Experimental Preview):** **[https://heymanhew.github.io/ring-foundry/dev/](https://heymanhew.github.io/ring-foundry/dev/)**
 
-### Option B — PowerShell / Terminal / Antigravity on Windows
-```powershell
-cd path\to\ring-foundry
-node server.mjs
-```
-Or preload specific `.stl` files from your jeweler:
-```powershell
-node server.mjs "C:\path\to\ring1.stl" "C:\path\to\ring2.stl"
-```
-Then open **http://127.0.0.1:4173** (or run `.\start.ps1` to launch and open the browser automatically).
-
-> **Note for Antigravity on Windows:** `dist/` is prebuilt and `server.mjs` uses only built-in Node.js modules (zero external dependencies). To spin this app up immediately, run `node server.mjs` (set `PORT=4174` if `4173` is busy). Only run `npm install && npm run build` if you modify files in `src/` or `index.html`.
+You can also switch between **Stable** and **Developer Mode** anytime using the **Dev Mode** toggle pill in the top-right header of the app.
 
 ---
 
-## Quick Start on Linux / macOS
+## Features
+
+### 1. Ring Pattern Creator
+- **Accurate International Ring Sizing:** US sizes `3–15` (quarter sizes) or custom inner diameter (mm), with exact **EU / ISO 8653** (circumference in mm) and **UK / AU (BS 6820)** letter conversions.
+- **Full 3D Casting Shrinkage Compensation:** Presets for Sterling Silver 925, 14k/18k Gold, Silicon/Jewelers Bronze, Yellow Brass, Lead-Free Pewter, and Aluminum — scales all ring dimensions uniformly by `1 / (1 - s)` so the cooled metal finishes right on size (while keeping pouring sprues at exact millimeter size).
+- **8 Sand-Castable Band Profiles:** **Comfort Fit (Court)**, **Half-Round (D-Shape)**, **Flat / Pipe Cut**, **Beveled Edge**, **Knife Edge**, **Tapered Band**, **Cathedral**, and **Signet Ring** with **7 bezel shapes** (`Oval`, `Cushion`, `Octagon`, `Square`, `Rectangle`, `Flat Top Plane`, `Round`).
+- **Dimensions & Sand Draft:** Adjustable band width, bottom shank taper, wall thickness, inner **Comfort Fit** bevel, outer edge rounding, and **sand-casting draft taper (`0°–8°`)**, plus a one-click **Reset**.
+- **Pattern Export Modes:** **Full Ring** (flat or standing upright on the flat pouring cup end), **Split Half**, and **Split Pair ×2** for support-free FDM printing. *(Developer Mode also previews **Raised Signet Letters/Monograms**, **Split Crown / Shank**, and **Split Across Face (L / R ×2)**.)*
+- **5 Pouring Sprue Styles + Air Vents:** **Straight Cylinder (Non-Tapered, default)**, **Flared Bell / Fan (Jeweler Style)**, **Tapered Cone**, **Flat Fan / Fishtail Gate**, and **Y-Branch (Dual Feed)**, plus optional **Air Vent Channels (×2)** and a **No-Sprue Export Confirmation** popup.
+
+### 2. Pendant Creator
+- **9 Zero-Undercut Shapes:** Coin/Medallion, Oval, Teardrop/Pear, Dog Tag/Bar, Shield/Crest, Hexagon, Octagon, Diamond/Kite, and Heart (with cleft-bridged top bail). *(Developer Mode also previews **Letter / Initial Pendants** with automatic Center-of-Mass balanced single or twin top bails across 4 offline jewelry fonts.)*
+- **4 Relief Profiles & 3 Top Bail Styles:** Flat-Back Beveled, Flat-Back Domed, Raised Coin Rim, Double-Sided Pillow; Solid Bail Tab (drill after), Drafted Bail Hole, or None.
+
+### 3. STL Inspector & Resizer
+- **Drag-and-Drop Binary & ASCII `.stl` Viewer** with automatic **Ring Bore Detection** and **Existing Sprue Detection** (prevents accidental double-spruing, with a manual override).
+- **Ring-Aware Mesh Deformers:** Resize an imported ring STL to any target US size + shrinkage compensation, and adjust band width, wall thickness, bottom taper, comfort fit, and sand draft independently — or use uniform `%` scaling.
+- **90° Model Rotation (`X / Y / Z`, Lay Flat, Stand Upright)**, **2-Point Caliper**, **Cross-Section Slicer**, and attachable sprues/vents on `-Y / +Y / -X / +X / -Z`.
+
+### 4. Foundry Analysis & Mobile Support
+- **Live Sand-Casting Undercut Audit & Draft Check Heatmap:** Per-triangle geometric draft coloring (green = clean release, amber = vertical wall, red = undercut) across selectable `Z / Y / X` pull axes.
+- **Flask Fit Overlay:** Live `4.25" × 2.75"` (customizable) sand-casting flask boundary with `12 mm` safe sand wall clearance and 90° rotate.
+- **Accurate Metal Weight & Melt Charge Table:** Separates finished piece weight (excluding shrinkage oversize and sprues) from attached sprue weight so melt estimates never double-count the sprue.
+- **Automatic Touch-Optimized Mobile Layout:** Center-locked pinch zoom, double-tap refocus, translucent gesture legend, and one-thumb quick-navigation buttons.
+
+---
+
+## Running Locally (From a Git Clone)
+
+Requires **Node.js 18+** (`https://nodejs.org`).
+
+### Linux / macOS
 ```bash
+git clone https://github.com/heymanhew/ring-foundry.git
+cd ring-foundry
 ./start.sh
-# or with preloaded STL files:
+# Or preload local STL files directly into the STL Inspector:
 ./start.sh ~/Downloads/*.stl
 ```
 
+### Windows
+Double-click **`start.bat`** (or run `.\start.ps1` in PowerShell). On the first run after a `git clone`, the launcher automatically runs `npm install` and `npm run build`, then opens **http://127.0.0.1:4173**.
+
 ---
 
-## Editing & Rebuilding (Development)
-If you want to customize features or add new ring profiles/sprue styles:
+## Development, Testing & Deployment
+
 ```bash
-npm install
-npm run dev     # Vite dev server with live reload on http://localhost:4173
-npm run build   # Rebuilds standalone offline bundle into ./dist
+npm install          # Install dependencies
+npm run dev          # Live-reload Vite dev server on http://localhost:4173
+npm test             # Run automated geometry, manifold, undercut & ring-size checks
+npm run build        # Build current branch into ./dist
+npm run build:dual   # Build Stable (dist/) + Dev Mode (dist/dev/) together
+npm run deploy       # Build both channels and publish to GitHub Pages (gh-pages)
 ```
 
----
-
-## Features Included
-- **Ring Pattern Creator**:
-  - US ring sizes `3–15` (quarter sizes) or custom inner diameter (mm), with EU/ISO and UK/AU conversions.
-  - Alloy shrinkage presets (Sterling Silver 925, 14k/18k Gold, Bronze, Brass, Pewter, Aluminum).
-  - 6 watertight profiles: **Comfort Fit**, **Half-Round (D-Shape)**, **Flat / Pipe Cut**, **Beveled Edge**, **Knife Edge**, and **Signet Ring** (Oval, Cushion, Round).
-  - Adjustable band width, wall thickness, edge fillet, and **sand-casting draft taper** (`0°–8°`).
-  - **Full Ring**, **Split Half**, and **Split Pair ×2** flat-backed modes for support-free FDM printing.
-  - 4 integrated sprue styles (**Flared Bell / Fan [Jeweler Style]**, **Tapered Cone**, **Flat Fan / Fishtail**, **Y-Branch Dual Feed**) + optional **Air Vent Channels (×2)**.
-- **STL Viewer & Inspector**:
-  - Multi-file drag-and-drop viewer for Binary & ASCII `.stl` files.
-  - **Sand-Casting Draft Check** heatmap (green = clean release, amber = 0° vertical wall, red = undercut) with selectable `Z / Y / X` pull axis.
-  - **2-Point Caliper** (measure inner bore diameter in mm + approximate US ring size) & **Cross-Section Slicer** (`X / Y / Z`).
-  - **Metal Weight & Melt Charge (+40%)** calculator across jewelry alloys.
-  - Uniform **Resize** (`%` or target US ring size + shrinkage), attachable **Pouring Sprue & Air Vents** (all 4 styles, auto-aligned to ring plane on `-Y/+Y/-X/+X/-Z`), and **Binary STL Export**.
+### Branch Structure
+- **`stable`** → deployed to root `/` (**https://heymanhew.github.io/ring-foundry/**)
+- **`main`** → deployed to `/dev/` (**https://heymanhew.github.io/ring-foundry/dev/**)
+- **`gh-pages`** → generated static site published by `npm run deploy`
