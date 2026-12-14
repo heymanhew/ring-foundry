@@ -77,6 +77,17 @@ export const ALLOYS = [
     notes: 'Classic jewelry sand-casting alloy. ~1.5–2.0% solidification shrinkage.',
   },
   {
+    id: 'silver999',
+    name: 'Fine Silver (.999)',
+    shortName: 'Silver 999',
+    shrinkagePct: 1.9,
+    densityGcm3: 10.49,
+    color: 0xf2f4f8,
+    metalness: 0.97,
+    roughness: 0.13,
+    notes: 'Pure silver (99.9% Ag, 10.49 g/cm³). Freezes rapidly at 961.8°C (~1.5–2.0% shrinkage); use good vents & flux. Very soft — easy to size on a mandrel.',
+  },
+  {
     id: 'gold14k',
     name: '14k Yellow Gold',
     shortName: '14k Gold',

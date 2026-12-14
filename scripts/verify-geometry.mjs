@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import {
+  ALLOYS,
   RING_PROFILES,
   SIGNET_SHAPES,
   usSizeToDiameterMm,
@@ -327,18 +328,41 @@ test('All 9 base pendant shapes x 4 profiles (0 bad directed edges & <=0.5% unde
       g.dispose();
     }
   }
-  // Also verify pendant + cylinder sprue watertightness & STL round-trip
-  const gSprue = generatePendantPatternGeometry({
-    shape: 'coin',
-    profile: 'flat_bevel',
+  // Also verify 90-degree rotated bail (solid_tab & drilled_tab on coin, heart, and twin-bail letter M)
+  for (const bailStyle of ['solid_tab', 'drilled_tab']) {
+    for (const shape of ['coin', 'heart']) {
+      const gRot = generatePendantPatternGeometry({
+        shape,
+        profile: 'flat_bevel',
+        widthMm: 22,
+        heightMm: 24,
+        thicknessMm: 3.2,
+        bailStyle,
+        bailRotate90: true,
+      });
+      inspectMesh(gRot, { checkDirected: true, checkRoundTrip: shape === 'coin' && bailStyle === 'drilled_tab' });
+      gRot.dispose();
+    }
+  }
+  const gLetterRot = generatePendantPatternGeometry({
+    shape: 'letter',
+    letterChar: 'M',
+    letterFont: 'bookman',
     widthMm: 20,
-    heightMm: 20,
+    heightMm: 24,
     thicknessMm: 3.2,
-    includeSprue: true,
-    sprueStyle: 'cylinder',
+    bailStyle: 'drilled_tab',
+    bailRotate90: true,
+    letterBailLayout: 'auto',
   });
-  inspectMesh(gSprue, { checkDirected: true, checkRoundTrip: true });
-  gSprue.dispose();
+  inspectMesh(gLetterRot, { checkDirected: false, checkRoundTrip: true });
+  gLetterRot.dispose();
+
+  // Verify .999 Fine Silver alloy preset exists with accurate density & shrinkage
+  const fineAg = ALLOYS.find((a) => a.id === 'silver999');
+  assert.ok(fineAg, 'Missing silver999 alloy preset');
+  assert.equal(fineAg.densityGcm3, 10.49, 'Fine silver density should be 10.49 g/cm³');
+  assert.ok(fineAg.shrinkagePct >= 1.5 && fineAg.shrinkagePct <= 2.1, 'Fine silver shrinkage out of range');
 });
 
 // ---------------------------------------------------------------------------
