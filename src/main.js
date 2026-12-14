@@ -17,6 +17,8 @@ import {
   buildAttachedSprueGeometry,
   mergeGeometries,
   getSprueBaseQuaternion,
+  shrinkageScaleFactor,
+  computeGeometryVolumeCm3,
 } from './ringGeometry.js';
 import {
   PENDANT_SHAPES,
@@ -382,6 +384,8 @@ const els = {
   statVol: $('stat-vol'),
   statTris: $('stat-tris'),
   statNormals: $('stat-normals'),
+  weightNote: $('weight-note'),
+  weightPieceCol: $('weight-piece-col'),
   weightTbody: $('weight-tbody'),
   foundryChecklist: $('foundry-checklist'),
 };
@@ -628,7 +632,7 @@ function getEffectiveTargetInnerDiamMm(boreInfo) {
     return boreInfo.innerDiameterMm;
   }
   const baseDiam = d.sizeTouched ? usSizeToDiameterMm(d.targetUsSize) : boreInfo.innerDiameterMm;
-  return baseDiam * (1 + d.shrinkPct / 100);
+  return baseDiam * shrinkageScaleFactor(d.shrinkPct);
 }
 
 function rebuildViewerWorkingGeometry() {
@@ -985,7 +989,7 @@ function getTargetInnerDiameterMm() {
 
 function getPrintedInnerDiameterMm() {
   const target = getTargetInnerDiameterMm();
-  return target * (1 + state.creator.shrinkagePct / 100);
+  return target * shrinkageScaleFactor(state.creator.shrinkagePct);
 }
 
 function buildExportFilename() {
@@ -1072,7 +1076,8 @@ function rebuildCreatorRing(fitCamera = false) {
 
   creatorGeometry = generateRingPatternGeometry({
     profile: c.profile,
-    innerDiameterMm: printedDiam,
+    innerDiameterMm: targetDiam,
+    shrinkagePct: c.shrinkagePct,
     bandWidthMm: c.bandWidthMm,
     bottomTaperPct: c.bottomTaperPct,
     wallThicknessMm: c.wallThicknessMm,
@@ -1574,26 +1579,53 @@ function updateMetricsUI(geometry, scale) {
     els.flaskFitBadge.classList.add('bad-pill');
   }
 
-  // For Split Half mode, volume shown is for 1 half, so note cast weight = 2x half!
-  const volForFullRingCm3 =
-    state.mode === 'creator' && state.creator.patternMode === 'split_half'
-      ? stats.volumeCm3 * 2
-      : stats.volumeCm3;
+  let pieceVolCm3;
+  let sprueVolCm3 = 0;
+  if (typeof geometry.userData?.pieceVolumeCm3 === 'number') {
+    pieceVolCm3 = geometry.userData.pieceVolumeCm3;
+    sprueVolCm3 = geometry.userData.sprueVolumeCm3 || 0;
+  } else {
+    pieceVolCm3 = stats.volumeCm3;
+    if (state.mode === 'viewer' && state.viewer.scaleMode === 'deform' && state.viewer.deform.shrinkPct > 0) {
+      const sm = shrinkageScaleFactor(state.viewer.deform.shrinkPct);
+      pieceVolCm3 = stats.volumeCm3 / sm;
+    }
+    if (state.mode === 'viewer' && viewerSprueGeometry) {
+      sprueVolCm3 = computeGeometryVolumeCm3(viewerSprueGeometry);
+    }
+  }
+
+  if (els.weightPieceCol) {
+    els.weightPieceCol.textContent =
+      state.mode === 'pendant' ? 'Pendant (g)' : state.mode === 'creator' ? 'Ring (g)' : 'Piece (g)';
+  }
+  if (els.weightNote) {
+    if (sprueVolCm3 > 0) {
+      els.weightNote.innerHTML =
+        'Piece weight excludes sprue &amp; shrinkage. Melt includes your attached sprue + <strong>20%</strong> button head.';
+    } else {
+      els.weightNote.innerHTML =
+        'Finished cast piece weight (excludes shrinkage). Melt adds <strong>+40%</strong> for sprue &amp; button head.';
+    }
+  }
 
   const activeAlloyId =
     state.mode === 'pendant' ? state.pendant.alloyId : state.mode === 'creator' ? state.creator.alloyId : null;
 
   els.weightTbody.innerHTML = '';
   for (const alloy of WEIGHT_ALLOYS) {
-    const ringG = volForFullRingCm3 * alloy.densityGcm3;
-    const meltG = ringG * 1.4; // +40% sprue & button pressure head
+    const pieceG = pieceVolCm3 * alloy.densityGcm3;
+    const meltG =
+      sprueVolCm3 > 0
+        ? (pieceVolCm3 + sprueVolCm3) * alloy.densityGcm3 + pieceG * 0.2
+        : pieceG * 1.4;
     const tr = document.createElement('tr');
     if (activeAlloyId && activeAlloyId === alloy.id) {
       tr.className = 'highlight';
     }
     tr.innerHTML = `
       <td>${alloy.shortName}</td>
-      <td class="num">${ringG.toFixed(1)} g</td>
+      <td class="num">${pieceG.toFixed(1)} g</td>
       <td class="num">${meltG.toFixed(1)} g</td>
     `;
     els.weightTbody.appendChild(tr);

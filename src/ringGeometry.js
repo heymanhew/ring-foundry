@@ -18,6 +18,35 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+export function shrinkageScaleFactor(shrinkagePct = 0) {
+  const s = clamp((Number(shrinkagePct) || 0) / 100, 0, 0.25);
+  return 1 / (1 - s);
+}
+
+export function computeGeometryVolumeCm3(geo) {
+  if (!geo) return 0;
+  const pos = geo.getAttribute('position');
+  if (!pos) return 0;
+  const idx = geo.getIndex();
+  const tris = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  let vol6 = 0;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const cb = new THREE.Vector3();
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    cb.crossVectors(b, c);
+    vol6 += a.dot(cb);
+  }
+  return Math.abs(vol6 / 6) / 1000;
+}
+
 function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
@@ -1042,18 +1071,39 @@ export function generateRingPatternGeometry(params) {
     includeSprue = false,
     includeVents = false,
     printOrientation = 'flat',
+    shrinkagePct = 0,
   } = params;
+
+  const shrinkMult = shrinkageScaleFactor(shrinkagePct);
+  const invVolScale = 1 / (shrinkMult * shrinkMult * shrinkMult);
+  const scaledParams =
+    shrinkMult === 1
+      ? params
+      : {
+          ...params,
+          innerDiameterMm: (params.innerDiameterMm ?? 18.14) * shrinkMult,
+          bandWidthMm: (params.bandWidthMm ?? 5.0) * shrinkMult,
+          wallThicknessMm: (params.wallThicknessMm ?? 2.2) * shrinkMult,
+          comfortFitMm: (params.comfortFitMm ?? 0.35) * shrinkMult,
+          edgeRoundingMm: (params.edgeRoundingMm ?? 0.5) * shrinkMult,
+          signetFaceWidthMm: (params.signetFaceWidthMm ?? 12.0) * shrinkMult,
+          signetTopThicknessMm: (params.signetTopThicknessMm ?? 4.2) * shrinkMult,
+        };
+
   const halfOnly = patternMode !== 'full';
 
-  const baseRing = buildSingleRingGeometry(params, halfOnly);
+  const baseRing = buildSingleRingGeometry(scaledParams, halfOnly);
   const parts = [baseRing];
+  const unitPieceVolCm3 = computeGeometryVolumeCm3(baseRing);
+  let unitSprueVolCm3 = 0;
 
   if (includeSprue) {
-    parts.push(buildSprueGeometry(params, baseRing));
+    const sprueGeo = buildSprueGeometry(scaledParams, baseRing);
+    unitSprueVolCm3 += computeGeometryVolumeCm3(sprueGeo);
+    parts.push(sprueGeo);
   }
 
   if (includeSprue && includeVents) {
-    // Two slender shoulder air vents near 10:30 and 1:30 (opposite the 6 o'clock sprue)
     baseRing.computeBoundingBox();
     const zMid = halfOnly ? 0 : 0.5 * (baseRing.boundingBox.min.z + baseRing.boundingBox.max.z);
     const tmpMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -1070,11 +1120,13 @@ export function generateRingPatternGeometry(params) {
       const contact = hits.length
         ? new THREE.Vector3(hits[0].point.x, hits[0].point.y, halfOnly ? 0.65 : zMid)
         : new THREE.Vector3(
-            dir.x * (params.innerDiameterMm / 2 + params.wallThicknessMm),
-            dir.y * (params.innerDiameterMm / 2 + params.wallThicknessMm),
+            dir.x * (scaledParams.innerDiameterMm / 2 + scaledParams.wallThicknessMm),
+            dir.y * (scaledParams.innerDiameterMm / 2 + scaledParams.wallThicknessMm),
             halfOnly ? 0.65 : zMid
           );
-      parts.push(buildOrientedTaperedRod(contact, dir, 0.65, 0.9, 11.0, 0.9, 18));
+      const ventGeo = buildOrientedTaperedRod(contact, dir, 0.65, 0.9, 11.0, 0.9, 18);
+      unitSprueVolCm3 += computeGeometryVolumeCm3(ventGeo);
+      parts.push(ventGeo);
     }
     tmpMat.dispose();
   }
@@ -1084,12 +1136,10 @@ export function generateRingPatternGeometry(params) {
     parts.forEach((p) => p.dispose());
   }
 
-  // Stand upright so the flat pouring cup end of the sprue rests squarely on Z = 0
   if (!halfOnly && printOrientation === 'upright') {
     unitGeo.rotateX(Math.PI / 2);
   }
 
-  // Center X/Y and place lowest Z cleanly on Z = 0 (build plate)
   unitGeo.computeBoundingBox();
   const cX = 0.5 * (unitGeo.boundingBox.min.x + unitGeo.boundingBox.max.x);
   const cY = 0.5 * (unitGeo.boundingBox.min.y + unitGeo.boundingBox.max.y);
@@ -1097,9 +1147,13 @@ export function generateRingPatternGeometry(params) {
   unitGeo.translate(-cX, -cY, -minZ);
   unitGeo.computeBoundingBox();
 
+  const fullCastMult = halfOnly ? 2 : 1;
+  const castPieceVolCm3 = unitPieceVolCm3 * fullCastMult * invVolScale;
+  const castSprueVolCm3 = unitSprueVolCm3 * fullCastMult * invVolScale;
+
   if (patternMode === 'split_pair') {
     const sizeX = unitGeo.boundingBox.max.x - unitGeo.boundingBox.min.x;
-    const shift = sizeX * 0.5 + 3.0; // 6 mm gap between halves on build plate
+    const shift = sizeX * 0.5 + 3.0;
 
     const leftHalf = unitGeo.clone();
     leftHalf.translate(-shift, 0, 0);
@@ -1111,8 +1165,12 @@ export function generateRingPatternGeometry(params) {
     unitGeo.dispose();
     leftHalf.dispose();
     rightHalf.dispose();
+    pair.userData.pieceVolumeCm3 = castPieceVolCm3;
+    pair.userData.sprueVolumeCm3 = castSprueVolCm3;
     return pair;
   }
 
+  unitGeo.userData.pieceVolumeCm3 = castPieceVolCm3;
+  unitGeo.userData.sprueVolumeCm3 = castSprueVolCm3;
   return unitGeo;
 }
