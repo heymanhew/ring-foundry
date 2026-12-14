@@ -1,0 +1,405 @@
+#!/usr/bin/env node
+/**
+ * Automated geometry, watertightness (directed-edge manifold), sand-casting undercut,
+ * shrinkage/weight invariance, STL round-trip, and international ring-sizing test suite.
+ *
+ * Run via: npm test
+ */
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { STLExporter } from 'three/examples/jsm/exporters/STLExporter.js';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import {
+  RING_PROFILES,
+  SIGNET_SHAPES,
+  usSizeToDiameterMm,
+  diameterMmToUsSize,
+  diameterMmToEuSize,
+  diameterMmToUkSize,
+  usSizeToUkSize,
+} from '../src/ringData.js';
+import {
+  generateRingPatternGeometry,
+  shrinkageScaleFactor,
+} from '../src/ringGeometry.js';
+import {
+  PENDANT_SHAPES,
+  PENDANT_PROFILES,
+  generatePendantPatternGeometry,
+} from '../src/pendantGeometry.js';
+import { auditMeshUndercuts } from '../src/meshAnalysis.js';
+import { JEWELRY_FONTS } from '../src/fonts.js';
+
+const exporter = new STLExporter();
+const loader = new STLLoader();
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  PASS  ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  FAIL  ${name}\n        ${err.message}`);
+  }
+}
+
+function inspectMesh(geo, { checkDirected = true, checkRoundTrip = false } = {}) {
+  const pos = geo.getAttribute('position');
+  const idx = geo.getIndex();
+  const tris = idx ? idx.count / 3 : pos.count / 3;
+  assert.ok(tris > 0, 'Mesh has zero triangles');
+
+  for (let i = 0; i < pos.array.length; i++) {
+    assert.ok(Number.isFinite(pos.array[i]), `Non-finite vertex coordinate at index ${i}`);
+  }
+
+  let vol6 = 0;
+  const dirMap = checkDirected ? new Map() : null;
+  const topoMap = checkDirected && idx ? new Map() : null;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const cb = new THREE.Vector3();
+  const q = (v) =>
+    `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
+
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    cb.crossVectors(b, c);
+    vol6 += a.dot(cb);
+
+    if (dirMap) {
+      const ks = [q(a), q(b), q(c)];
+      const vs = [i0, i1, i2];
+      for (let e = 0; e < 3; e++) {
+        const u = ks[e];
+        const v = ks[(e + 1) % 3];
+        if (u !== v) {
+          const key = `${u}->${v}`;
+          dirMap.set(key, (dirMap.get(key) || 0) + 1);
+        }
+        if (topoMap) {
+          const tu = vs[e];
+          const tv = vs[(e + 1) % 3];
+          if (tu !== tv) {
+            const tkey = `${tu}->${tv}`;
+            topoMap.set(tkey, (topoMap.get(tkey) || 0) + 1);
+          }
+        }
+      }
+    }
+  }
+
+  const volumeMm3 = vol6 / 6;
+  assert.ok(volumeMm3 > 0, `Expected positive outward volume, got ${volumeMm3.toFixed(2)} mm³`);
+
+  if (topoMap) {
+    let badTopo = 0;
+    for (const [k, cnt] of topoMap) {
+      const [u, v] = k.split('->');
+      if (cnt !== 1 || topoMap.get(`${v}->${u}`) !== 1) badTopo++;
+    }
+    assert.equal(badTopo, 0, `Expected 0 non-manifold topological directed edges, found ${badTopo}`);
+  }
+
+  let badDirectedEdges = 0;
+  if (dirMap) {
+    for (const [k, cnt] of dirMap) {
+      const [u, v] = k.split('->');
+      const rev = dirMap.get(`${v}->${u}`) || 0;
+      if (cnt !== rev) {
+        badDirectedEdges++;
+      }
+    }
+    assert.equal(
+      badDirectedEdges,
+      0,
+      `Expected 0 open or inverted spatial directed edges (fwd !== rev), found ${badDirectedEdges}`
+    );
+  }
+
+  geo.computeBoundingBox();
+  assert.ok(
+    Math.abs(geo.boundingBox.min.z) < 0.01,
+    `Expected mesh grounded on Z = 0, got minZ = ${geo.boundingBox.min.z.toFixed(4)}`
+  );
+
+  if (checkRoundTrip) {
+    const dv = exporter.parse(new THREE.Mesh(geo), { binary: true });
+    const parsed = loader.parse(dv.buffer);
+    assert.equal(
+      parsed.getAttribute('position').count,
+      tris * 3,
+      'Binary STL round-trip triangle count mismatch'
+    );
+    parsed.dispose();
+  }
+
+  return { tris, volumeMm3, box: geo.boundingBox };
+}
+
+console.log('\nRing Foundry Studio — Automated Verification Suite\n');
+
+// ---------------------------------------------------------------------------
+// 1. International Ring Size Standards (GIA US, ISO 8653 EU, BS 6820 UK/AU)
+// ---------------------------------------------------------------------------
+test('US / EU (ISO 8653) / UK (BS 6820) ring size conversions', () => {
+  const expected = [
+    [3, 14.07, 44.2, 'F½'],
+    [5, 15.69, 49.3, 'J½'],
+    [6, 16.51, 51.9, 'L½'],
+    [7, 17.32, 54.4, 'N½'],
+    [8, 18.13, 57.0, 'P½'],
+    [9, 18.95, 59.5, 'R½'],
+    [10, 19.76, 62.1, 'T½'],
+    [11, 20.57, 64.6, 'V½'],
+    [12, 21.38, 67.2, 'X½'],
+    [13, 22.20, 69.7, 'Z+1'],
+    [15, 23.82, 74.8, 'Z+5'],
+  ];
+  for (const [us, diam, eu, uk] of expected) {
+    const d = usSizeToDiameterMm(us);
+    assert.ok(Math.abs(d - diam) < 0.02, `US ${us}: expected ID ${diam}, got ${d.toFixed(2)}`);
+    assert.ok(Math.abs(diameterMmToUsSize(d) - us) < 1e-6, `Round-trip diameterMmToUsSize(${us})`);
+    assert.ok(Math.abs(diameterMmToEuSize(d) - eu) < 0.1, `US ${us}: expected EU ${eu}`);
+    assert.equal(diameterMmToUkSize(d), uk, `US ${us}: expected UK ${uk}`);
+    assert.equal(usSizeToUkSize(us), uk, `usSizeToUkSize(${us}) mismatch`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 2. All 8 Ring Profiles x Pattern Modes (Directed-Edge Watertightness)
+// ---------------------------------------------------------------------------
+const RING_BASE = {
+  innerDiameterMm: 18.95,
+  bandWidthMm: 5.5,
+  wallThicknessMm: 2.2,
+  comfortFitMm: 0.35,
+  edgeRoundingMm: 0.45,
+  draftAngleDeg: 3.0,
+};
+
+test('All 8 ring profiles x 5 pattern modes (0 bad directed edges)', () => {
+  const modes = ['full', 'split_half', 'split_pair', 'split_crown_shank', 'split_face_lr'];
+  for (const prof of RING_PROFILES) {
+    for (const mode of modes) {
+      const g = generateRingPatternGeometry({
+        ...RING_BASE,
+        profile: prof.id,
+        patternMode: mode,
+      });
+      inspectMesh(g, { checkDirected: true, checkRoundTrip: mode === 'full' });
+      g.dispose();
+    }
+  }
+});
+
+test('All 7 signet bezel shapes (0 bad directed edges & clean sand release)', () => {
+  for (const shape of SIGNET_SHAPES) {
+    const g = generateRingPatternGeometry({
+      ...RING_BASE,
+      profile: 'signet',
+      signetShape: shape.id,
+      signetFaceWidthMm: 13.0,
+      signetTopThicknessMm: 4.0,
+      patternMode: 'full',
+    });
+    inspectMesh(g, { checkDirected: true });
+    const audit = auditMeshUndercuts(g, { pullAxis: 'z', singleSided: false });
+    assert.ok(audit.undercutPct <= 1.0, `Signet ${shape.id} undercut ${audit.undercutPct.toFixed(1)}%`);
+    g.dispose();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 3. All 5 Sprue Styles (Watertightness & STL Round-Trip)
+// ---------------------------------------------------------------------------
+test('Sprue styles (cylinder, bell, cone, fan) across full & split modes (0 bad directed edges)', () => {
+  for (const style of ['cylinder', 'bell', 'cone', 'fan']) {
+    for (const mode of ['full', 'split_half', 'split_pair']) {
+      const g = generateRingPatternGeometry({
+        ...RING_BASE,
+        patternMode: mode,
+        includeSprue: true,
+        sprueStyle: style,
+        sprueDiameterMm: 3.5,
+        sprueLengthMm: 14.0,
+      });
+      inspectMesh(g, { checkDirected: true, checkRoundTrip: mode === 'full' && style === 'cylinder' });
+      g.dispose();
+    }
+  }
+});
+
+test('Y-branch sprue generates positive outward volume and clean STL round-trip', () => {
+  const g = generateRingPatternGeometry({
+    ...RING_BASE,
+    patternMode: 'full',
+    includeSprue: true,
+    sprueStyle: 'ybranch',
+  });
+  inspectMesh(g, { checkDirected: false, checkRoundTrip: true });
+  g.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// 4. Exact 3D Shrinkage 1/(1-s) & Piece vs Sprue Volume Invariance
+// ---------------------------------------------------------------------------
+test('Exact 3D shrinkage 1/(1-s) and sprue-independent piece weight', () => {
+  const g0 = generateRingPatternGeometry({ ...RING_BASE, shrinkagePct: 0, includeSprue: false });
+  const g2 = generateRingPatternGeometry({ ...RING_BASE, shrinkagePct: 2.0, includeSprue: false });
+  const g2s = generateRingPatternGeometry({
+    ...RING_BASE,
+    shrinkagePct: 2.0,
+    includeSprue: true,
+    sprueStyle: 'cylinder',
+  });
+  const g2h = generateRingPatternGeometry({
+    ...RING_BASE,
+    shrinkagePct: 2.0,
+    patternMode: 'split_half',
+    includeSprue: true,
+    sprueStyle: 'cylinder',
+  });
+
+  g0.computeBoundingBox();
+  g2.computeBoundingBox();
+  const sm = shrinkageScaleFactor(2.0);
+  const rx = (g2.boundingBox.max.x - g2.boundingBox.min.x) / (g0.boundingBox.max.x - g0.boundingBox.min.x);
+  const rz = (g2.boundingBox.max.z - g2.boundingBox.min.z) / (g0.boundingBox.max.z - g0.boundingBox.min.z);
+  assert.ok(Math.abs(rx - sm) < 1e-3, `Expected X shrink ratio ${sm.toFixed(5)}, got ${rx.toFixed(5)}`);
+  assert.ok(Math.abs(rz - sm) < 1e-3, `Expected Z shrink ratio ${sm.toFixed(5)}, got ${rz.toFixed(5)}`);
+
+  assert.ok(
+    Math.abs(g0.userData.pieceVolumeCm3 - g2.userData.pieceVolumeCm3) < 0.002,
+    'Piece volume changed with shrinkage'
+  );
+  assert.ok(
+    Math.abs(g2.userData.pieceVolumeCm3 - g2s.userData.pieceVolumeCm3) < 0.002,
+    'Piece volume changed when sprue was added'
+  );
+  assert.ok(
+    Math.abs(g2s.userData.pieceVolumeCm3 - g2h.userData.pieceVolumeCm3) < 0.002,
+    'Piece volume differed between full and split_half'
+  );
+  assert.ok(g2s.userData.sprueVolumeCm3 > 0.1, 'Expected non-zero sprueVolumeCm3');
+
+  [g0, g2, g2s, g2h].forEach((g) => g.dispose());
+});
+
+// ---------------------------------------------------------------------------
+// 5. All 9 Base Pendant Shapes x Profiles (0 bad directed edges & 0% undercut)
+// ---------------------------------------------------------------------------
+test('All 9 base pendant shapes x 4 profiles (0 bad directed edges & <=0.5% undercut)', () => {
+  const baseShapes = PENDANT_SHAPES.filter((s) => s.id !== 'letter');
+  for (const shape of baseShapes) {
+    for (const prof of PENDANT_PROFILES) {
+      const g = generatePendantPatternGeometry({
+        shape: shape.id,
+        profile: prof.id,
+        widthMm: 20,
+        heightMm: 24,
+        thicknessMm: 3.2,
+        edgeBevelMm: 0.65,
+        draftAngleDeg: 4.0,
+        bailStyle: 'drilled_tab',
+        bailHoleDiamMm: 3.6,
+        includeSprue: false,
+      });
+      inspectMesh(g, { checkDirected: true });
+      const audit = auditMeshUndercuts(g, {
+        pullAxis: 'z',
+        singleSided: prof.id !== 'double_sided',
+      });
+      assert.ok(
+        audit.undercutPct <= 0.5,
+        `Pendant ${shape.id}/${prof.id} undercut ${audit.undercutPct.toFixed(1)}%`
+      );
+      g.dispose();
+    }
+  }
+  // Also verify pendant + cylinder sprue watertightness & STL round-trip
+  const gSprue = generatePendantPatternGeometry({
+    shape: 'coin',
+    profile: 'flat_bevel',
+    widthMm: 20,
+    heightMm: 20,
+    thicknessMm: 3.2,
+    includeSprue: true,
+    sprueStyle: 'cylinder',
+  });
+  inspectMesh(gSprue, { checkDirected: true, checkRoundTrip: true });
+  gSprue.dispose();
+});
+
+// ---------------------------------------------------------------------------
+// 6. All 26 Letter Pendants A-Z x 4 Fonts (104 meshes) + Balanced Bail Strategy
+// ---------------------------------------------------------------------------
+test('All 104 Letter Pendants (A-Z x 4 fonts): outward normals, <=0.5% undercut, balanced bails', () => {
+  const expectedTwin = new Set(['H', 'K', 'M', 'N', 'U', 'V', 'W', 'X', 'Y']);
+  for (const font of JEWELRY_FONTS) {
+    for (let code = 65; code <= 90; code++) {
+      const ch = String.fromCharCode(code);
+      const g = generatePendantPatternGeometry({
+        shape: 'letter',
+        letterChar: ch,
+        letterFont: font.id,
+        widthMm: 20,
+        heightMm: 24,
+        thicknessMm: 3.2,
+        edgeBevelMm: 0.65,
+        draftAngleDeg: 4.0,
+        bailStyle: 'drilled_tab',
+        bailHoleDiamMm: 3.6,
+        letterBailLayout: 'auto',
+      });
+      inspectMesh(g, { checkDirected: false, checkRoundTrip: ch === 'A' || ch === 'M' });
+      const audit = auditMeshUndercuts(g, { pullAxis: 'z', singleSided: true });
+      assert.ok(
+        audit.undercutPct <= 0.5,
+        `Letter ${ch} (${font.id}) undercut ${audit.undercutPct.toFixed(1)}%`
+      );
+      const wantStrat = expectedTwin.has(ch) ? 'twin' : 'single';
+      assert.equal(
+        g.userData.balanceInfo?.strategy,
+        wantStrat,
+        `Letter ${ch} (${font.id}): expected ${wantStrat} bail, got ${g.userData.balanceInfo?.strategy}`
+      );
+      g.dispose();
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. Signet Raised Letters (Full & Split Crown/Shank)
+// ---------------------------------------------------------------------------
+test('Signet raised lettering (full & split_crown_shank) positive volume & STL round-trip', () => {
+  for (const mode of ['full', 'split_crown_shank']) {
+    const g = generateRingPatternGeometry({
+      ...RING_BASE,
+      profile: 'signet',
+      signetShape: 'oval',
+      signetFaceWidthMm: 13.0,
+      signetTopThicknessMm: 4.0,
+      signetText: 'M',
+      signetFont: 'bookman',
+      patternMode: mode,
+      includeSprue: true,
+      sprueStyle: 'cylinder',
+    });
+    inspectMesh(g, { checkDirected: false, checkRoundTrip: true });
+    g.dispose();
+  }
+});
+
+console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);
+if (failed > 0) process.exit(1);

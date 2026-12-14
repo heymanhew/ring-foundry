@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:dual": "bash scripts/build-dual.sh",
     "start": "node server.mjs",
+    "test": "node scripts/verify-geometry.mjs",
     "deploy": "bash scripts/deploy-gh-pages.sh"
   },
   "dependencies": {

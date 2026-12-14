@@ -39,8 +39,33 @@ const MIME_TYPES = {
   '.stl': 'application/octet-stream',
 };
 
+function streamFileSafe(filePath, res, headers) {
+  const stream = fs.createReadStream(filePath);
+  stream.on('open', () => {
+    res.writeHead(200, headers);
+    stream.pipe(res);
+  });
+  stream.on('error', (err) => {
+    if (res.headersSent) {
+      res.destroy(err);
+      return;
+    }
+    const status = err && err.code === 'ENOENT' ? 404 : 500;
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(status === 404 ? 'Not found' : 'Internal server error');
+  });
+}
+
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  const rawPath = (req.url || '/').split('?')[0];
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(rawPath);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
 
   // API: list CLI-preloaded STL files
   if (urlPath === '/api/preloaded') {
@@ -59,11 +84,10 @@ const server = http.createServer((req, res) => {
       res.end('Not found');
       return;
     }
-    res.writeHead(200, {
+    streamFileSafe(entry.fullPath, res, {
       'Content-Type': 'application/octet-stream',
-      'Content-Disposition': `inline; filename="${entry.name}"`,
+      'Content-Disposition': `inline; filename="${entry.name.replace(/"/g, '')}"`,
     });
-    fs.createReadStream(entry.fullPath).pipe(res);
     return;
   }
 
@@ -75,9 +99,9 @@ const server = http.createServer((req, res) => {
   }
 
   // Serve static files from dist/ (supports both / Stable and /dev/ Developer Mode)
-  let relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  const relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   let resolved = path.resolve(DIST_DIR, relPath);
-  if (!resolved.startsWith(DIST_DIR)) {
+  if (resolved !== DIST_DIR && !resolved.startsWith(DIST_DIR + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -94,8 +118,7 @@ const server = http.createServer((req, res) => {
   }
 
   const ext = path.extname(resolved).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-  fs.createReadStream(resolved).pipe(res);
+  streamFileSafe(resolved, res, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
 });
 
 server.on('error', (err) => {
