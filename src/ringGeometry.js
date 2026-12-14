@@ -614,7 +614,7 @@ function buildStyledSprue({
   outDir,
   uAxis,
   wAxis,
-  sprueDiameterMm = 3.5,
+  sprueDiameterMm = 2.0,
   sprueLengthMm = 14.0,
   embedMm = 1.0,
   ringOuterRadiusMm = 11.5,
@@ -646,7 +646,7 @@ function buildStyledSprue({
   };
 
   if (style === 'cylinder') {
-    // Non-tapered solid straight cylinder sprue
+    // Non-tapered solid straight cylinder sprue with shank-hugging gate cap
     return buildLoftedTube({
       baseCenter,
       uAxis: u,
@@ -654,9 +654,9 @@ function buildStyledSprue({
       wAxis: w,
       totalLength: totalLen,
       evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
-      evalTopArch: null,
+      evalTopArch: (uLocal) => hugArc(uLocal) * 0.92,
       halfOnly,
-      lengthSteps: 14,
+      lengthSteps: 12,
       radialSteps: 36,
     });
   }
@@ -674,9 +674,9 @@ function buildStyledSprue({
         const r = rBase * (1 - t) + rGate * t;
         return { rx: r, rz: r, uOffset: 0 };
       },
-      evalTopArch: null,
+      evalTopArch: (uLocal) => hugArc(uLocal) * 0.92,
       halfOnly,
-      lengthSteps: 12,
+      lengthSteps: 14,
       radialSteps: 36,
     });
   }
@@ -729,11 +729,10 @@ function buildStyledSprue({
     });
 
     const branchOrigin = baseCenter.clone().addScaledVector(dirIn, totalLen * (splitFrac - 0.04));
-    const branchLen = totalLen * (1 - splitFrac + 0.04);
+    const branchLen = totalLen * (1 - splitFrac + 0.04) - embedMm * 0.15;
     const spreadU = Math.min(R * 0.56, Math.max(rNeck * 2.8, 5.5));
     const rArm = Math.max(0.95, rNeck * 0.78);
     const rArmW = Math.min(rArm, maxBandHalfWidthMm * 0.88);
-    const armArchExtra = hugArc(spreadU);
 
     const parts = [stem];
     for (const sign of [-1, 1]) {
@@ -742,7 +741,7 @@ function buildStyledSprue({
         uAxis: u,
         dirIn,
         wAxis: w,
-        totalLength: branchLen + armArchExtra,
+        totalLength: branchLen,
         evalCrossSection: (t) => {
           const s = smoothstep(0.0, 1.0, t);
           // Slight flare right where arm meets the ring shank
@@ -753,7 +752,7 @@ function buildStyledSprue({
             uOffset: sign * spreadU * s,
           };
         },
-        evalTopArch: null,
+        evalTopArch: (uLocal) => hugArc(uLocal),
         halfOnly,
         lengthSteps: 22,
         radialSteps: 28,
@@ -803,12 +802,13 @@ function buildStyledSprue({
  */
 function buildSprueGeometry(params, ringGeo) {
   const {
+    profile = 'comfort',
     innerDiameterMm = 18.14,
     wallThicknessMm = 2.2,
     bandWidthMm = 5.5,
     bottomTaperPct = 0,
     sprueStyle = 'cylinder',
-    sprueDiameterMm = 3.5,
+    sprueDiameterMm = 2.0,
     sprueLengthMm = 14.0,
     patternMode = 'full',
   } = params;
@@ -816,7 +816,8 @@ function buildSprueGeometry(params, ringGeo) {
   ringGeo.computeBoundingBox();
   const halfOnly = patternMode !== 'full';
   const zMid = halfOnly ? 0 : 0.5 * (ringGeo.boundingBox.min.z + ringGeo.boundingBox.max.z);
-  const rBottom = innerDiameterMm / 2 + wallThicknessMm;
+  const bottomWall = profile === 'tapered' ? wallThicknessMm * 0.94 : wallThicknessMm;
+  const rBottom = innerDiameterMm / 2 + bottomWall;
   const bottomShankWidth = Math.max(1.8, bandWidthMm * (1 - clamp(bottomTaperPct / 100, 0, 0.6)));
 
   return buildStyledSprue({
@@ -827,7 +828,7 @@ function buildSprueGeometry(params, ringGeo) {
     wAxis: new THREE.Vector3(0, 0, 1),
     sprueDiameterMm,
     sprueLengthMm,
-    embedMm: Math.min(1.0, wallThicknessMm * 0.52),
+    embedMm: Math.min(1.1, bottomWall * 0.56),
     ringOuterRadiusMm: rBottom,
     maxBandHalfWidthMm: bottomShankWidth * 0.5,
     halfOnly,
@@ -907,7 +908,7 @@ export function buildAttachedSprueGeometry(baseGeometry, scale = 1.0, options = 
   const {
     attachSide = '-y', // '-y' | '+y' | '-x' | '+x' | '-z'
     sprueStyle = 'cylinder', // 'bell' | 'cone' | 'fan' | 'ybranch'
-    sprueDiameterMm = 3.5,
+    sprueDiameterMm = 2.0,
     sprueLengthMm = 14.0,
     embedMm = 1.2,
     includeVents = false,
