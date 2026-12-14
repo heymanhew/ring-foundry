@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { mergeGeometries, buildAttachedSprueGeometry, getSprueBaseQuaternion } from './ringGeometry.js';
+import {
+  mergeGeometries,
+  buildAttachedSprueGeometry,
+  getSprueBaseQuaternion,
+  shrinkageScaleFactor,
+  computeGeometryVolumeCm3,
+} from './ringGeometry.js';
 import { buildDraftedTextGeometry, computeMeshCenterOfMassXY } from './fonts.js';
 
 function clamp(v, lo, hi) {
@@ -1040,13 +1046,15 @@ export function generatePendantPatternGeometry(params) {
     printOrientation = 'flat', // 'flat' | 'upright'
   } = params;
 
-  const shrinkMult = 1 + shrinkagePct / 100;
+  const shrinkMult = shrinkageScaleFactor(shrinkagePct);
+  const invVolScale = 1 / (shrinkMult * shrinkMult * shrinkMult);
   const scaledParams = {
     ...params,
     widthMm: params.widthMm * shrinkMult,
     heightMm: params.heightMm * shrinkMult,
     thicknessMm: params.thicknessMm * shrinkMult,
-    bailHoleDiamMm: (params.bailHoleDiamMm || 3.6) * shrinkMult,
+    edgeBevelMm: (params.edgeBevelMm ?? 0.65) * shrinkMult,
+    bailHoleDiamMm: (params.bailHoleDiamMm ?? 3.6) * shrinkMult,
   };
 
   let body;
@@ -1082,6 +1090,9 @@ export function generatePendantPatternGeometry(params) {
   let combined = parts.length === 1 ? body : mergeGeometries(parts);
   if (parts.length > 1) parts.forEach((p) => p.dispose());
 
+  const printedPieceVolCm3 = computeGeometryVolumeCm3(combined);
+  let printedSprueVolCm3 = 0;
+
   if (includeSprue) {
     // Attach pouring sprue cleanly to bottom (-Y) of pendant (opposite top bail!)
     const sprueGeo = buildAttachedSprueGeometry(combined, 1.0, {
@@ -1092,6 +1103,7 @@ export function generatePendantPatternGeometry(params) {
       embedMm: 1.2,
       includeVents,
     });
+    printedSprueVolCm3 = computeGeometryVolumeCm3(sprueGeo);
     const withSprue = mergeGeometries([combined, sprueGeo]);
     combined.dispose();
     sprueGeo.dispose();
@@ -1112,6 +1124,8 @@ export function generatePendantPatternGeometry(params) {
   if (balanceInfo) {
     combined.userData.balanceInfo = balanceInfo;
   }
+  combined.userData.pieceVolumeCm3 = printedPieceVolCm3 * invVolScale;
+  combined.userData.sprueVolumeCm3 = printedSprueVolCm3 * invVolScale;
 
   return combined;
 }

@@ -19,6 +19,42 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+/**
+ * Exact linear scale factor to compensate for casting shrinkage `shrinkagePct` (%):
+ *   printed * (1 - s) = target  =>  printed = target / (1 - s).
+ */
+export function shrinkageScaleFactor(shrinkagePct = 0) {
+  const s = clamp((Number(shrinkagePct) || 0) / 100, 0, 0.25);
+  return 1 / (1 - s);
+}
+
+/**
+ * Computes exact solid mesh volume in cm³ via signed tetrahedron summation.
+ */
+export function computeGeometryVolumeCm3(geo) {
+  if (!geo) return 0;
+  const pos = geo.getAttribute('position');
+  if (!pos) return 0;
+  const idx = geo.getIndex();
+  const tris = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  let vol6 = 0;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const cb = new THREE.Vector3();
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    cb.crossVectors(b, c);
+    vol6 += a.dot(cb);
+  }
+  return Math.abs(vol6 / 6) / 1000;
+}
+
 function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
@@ -447,7 +483,7 @@ function buildSingleRingGeometry(params, halfOnly, thetaRange = null) {
     positions[cap0Idx * 3 + 2] = c0z / N_prof;
     for (let j = 0; j < N_prof; j++) {
       const jNext = (j + 1) % N_prof;
-      indices.push(cap0Idx, jNext, j);
+      indices.push(cap0Idx, j, jNext);
     }
 
     // Cap cut face at i = arcSteps (outward normal = +dP/dtheta)
@@ -464,7 +500,7 @@ function buildSingleRingGeometry(params, halfOnly, thetaRange = null) {
     positions[capEndIdx * 3 + 2] = c1z / N_prof;
     for (let j = 0; j < N_prof; j++) {
       const jNext = (j + 1) % N_prof;
-      indices.push(capEndIdx, endOff + j, endOff + jNext);
+      indices.push(capEndIdx, endOff + jNext, endOff + j);
     }
   }
 
@@ -1155,32 +1191,57 @@ export function generateRingPatternGeometry(params) {
     includeSprue = false,
     includeVents = false,
     printOrientation = 'flat',
+    shrinkagePct = 0,
   } = params;
+
+  // Apply uniform 3D casting-shrinkage oversize (exact inverse 1 / (1 - s)) to all ring dimensions,
+  // while keeping pouring sprue & air-vent dimensions at exact unscaled millimeter sizes.
+  const shrinkMult = shrinkageScaleFactor(shrinkagePct);
+  const invVolScale = 1 / (shrinkMult * shrinkMult * shrinkMult);
+  const scaledParams =
+    shrinkMult === 1
+      ? params
+      : {
+          ...params,
+          innerDiameterMm: (params.innerDiameterMm ?? 18.14) * shrinkMult,
+          bandWidthMm: (params.bandWidthMm ?? 5.0) * shrinkMult,
+          wallThicknessMm: (params.wallThicknessMm ?? 2.2) * shrinkMult,
+          comfortFitMm: (params.comfortFitMm ?? 0.35) * shrinkMult,
+          edgeRoundingMm: (params.edgeRoundingMm ?? 0.5) * shrinkMult,
+          signetFaceWidthMm: (params.signetFaceWidthMm ?? 12.0) * shrinkMult,
+          signetTopThicknessMm: (params.signetTopThicknessMm ?? 4.2) * shrinkMult,
+          signetTextHeightMm: (params.signetTextHeightMm ?? 0.75) * shrinkMult,
+        };
 
   // --- New Jeweler Split Modes: Split Crown/Shank (Y=0) & Split Across Face L/R (X=0) ---
   if (patternMode === 'split_crown_shank' || patternMode === 'split_face_lr') {
     const isCrownShank = patternMode === 'split_crown_shank';
     const halfA = isCrownShank
-      ? buildSingleRingGeometry(params, false, [0, Math.PI]) // Top Crown / Signet Face half (y >= 0)
-      : buildSingleRingGeometry(params, false, [-Math.PI / 2, Math.PI / 2]); // Right half (x >= 0)
+      ? buildSingleRingGeometry(scaledParams, false, [0, Math.PI]) // Top Crown / Signet Face half (y >= 0)
+      : buildSingleRingGeometry(scaledParams, false, [-Math.PI / 2, Math.PI / 2]); // Right half (x >= 0)
     const halfB = isCrownShank
-      ? buildSingleRingGeometry(params, false, [Math.PI, Math.PI * 2]) // Bottom Shank half (y <= 0)
-      : buildSingleRingGeometry(params, false, [Math.PI / 2, Math.PI * 1.5]); // Left half (x <= 0)
+      ? buildSingleRingGeometry(scaledParams, false, [Math.PI, Math.PI * 2]) // Bottom Shank half (y <= 0)
+      : buildSingleRingGeometry(scaledParams, false, [Math.PI / 2, Math.PI * 1.5]); // Left half (x <= 0)
+
+    let printedPieceVolCm3 = computeGeometryVolumeCm3(halfA) + computeGeometryVolumeCm3(halfB);
+    let printedSprueVolCm3 = 0;
 
     let partA = halfA;
     let partB = halfB;
 
     // Attach raised Signet text onto the intact Crown half in Split Crown/Shank mode!
     if (isCrownShank) {
-      const textGeo = buildSignetTextGeometry(params, halfA.userData.yTable, 0);
+      const textGeo = buildSignetTextGeometry(scaledParams, halfA.userData.yTable, 0);
       if (textGeo) {
+        printedPieceVolCm3 += computeGeometryVolumeCm3(textGeo);
         partA = mergeGeometries([halfA, textGeo]);
         halfA.dispose();
         textGeo.dispose();
       }
       // Optional full round sprue attaches cleanly onto the full-width bottom of the Shank half (y <= 0)
       if (includeSprue) {
-        const sprueGeo = buildSprueGeometry(params, halfB, false);
+        const sprueGeo = buildSprueGeometry(scaledParams, halfB, false);
+        printedSprueVolCm3 += computeGeometryVolumeCm3(sprueGeo);
         partB = mergeGeometries([halfB, sprueGeo]);
         halfB.dispose();
         sprueGeo.dispose();
@@ -1191,18 +1252,18 @@ export function generateRingPatternGeometry(params) {
     } else {
       // Optional half-sprues cut cleanly on X = 0 so Left & Right halves join into a complete 6 o'clock sprue!
       if (includeSprue) {
-        const rBottom = params.innerDiameterMm / 2 + params.wallThicknessMm;
+        const rBottom = scaledParams.innerDiameterMm / 2 + scaledParams.wallThicknessMm;
         const bottomShankWidth = Math.max(
           1.8,
-          params.bandWidthMm * (1 - clamp((params.bottomTaperPct || 0) / 100, 0, 0.6))
+          scaledParams.bandWidthMm * (1 - clamp((scaledParams.bottomTaperPct || 0) / 100, 0, 0.6))
         );
         const commonSprueOpts = {
-          style: params.sprueStyle || 'cylinder',
+          style: scaledParams.sprueStyle || 'cylinder',
           contactPoint: new THREE.Vector3(0, -rBottom, 0),
           outDir: new THREE.Vector3(0, -1, 0),
-          sprueDiameterMm: params.sprueDiameterMm || 3.5,
-          sprueLengthMm: params.sprueLengthMm || 14.0,
-          embedMm: Math.min(1.0, params.wallThicknessMm * 0.52),
+          sprueDiameterMm: scaledParams.sprueDiameterMm || 3.5,
+          sprueLengthMm: scaledParams.sprueLengthMm || 14.0,
+          embedMm: Math.min(1.0, scaledParams.wallThicknessMm * 0.52),
           ringOuterRadiusMm: rBottom,
           maxBandHalfWidthMm: bottomShankWidth * 0.5,
           halfOnly: true,
@@ -1213,6 +1274,7 @@ export function generateRingPatternGeometry(params) {
           uAxis: new THREE.Vector3(0, 0, -1),
           wAxis: new THREE.Vector3(1, 0, 0),
         });
+        printedSprueVolCm3 += computeGeometryVolumeCm3(sprueA);
         partA = mergeGeometries([halfA, sprueA]);
         halfA.dispose();
         sprueA.dispose();
@@ -1223,6 +1285,7 @@ export function generateRingPatternGeometry(params) {
           uAxis: new THREE.Vector3(0, 0, 1),
           wAxis: new THREE.Vector3(-1, 0, 0),
         });
+        printedSprueVolCm3 += computeGeometryVolumeCm3(sprueB);
         partB = mergeGeometries([halfB, sprueB]);
         halfB.dispose();
         sprueB.dispose();
@@ -1253,23 +1316,36 @@ export function generateRingPatternGeometry(params) {
     const cb = combined.boundingBox;
     combined.translate(-0.5 * (cb.min.x + cb.max.x), -0.5 * (cb.min.y + cb.max.y), -cb.min.z);
     combined.computeBoundingBox();
+    combined.userData.pieceVolumeCm3 = printedPieceVolCm3 * invVolScale;
+    combined.userData.sprueVolumeCm3 = printedSprueVolCm3 * invVolScale;
     return combined;
   }
 
   // --- Classic Full Ring / Split Flat Half / Split Flat Pair (Z = 0) ---
   const halfOnly = patternMode !== 'full';
 
-  const baseRing = buildSingleRingGeometry(params, halfOnly);
+  const baseRing = buildSingleRingGeometry(scaledParams, halfOnly);
   const parts = [baseRing];
+  let unitPieceVolCm3 = computeGeometryVolumeCm3(baseRing);
+  let unitSprueVolCm3 = 0;
 
   // Attach raised Signet lettering on Full Ring
   if (!halfOnly) {
-    const textGeo = buildSignetTextGeometry(params, baseRing.userData.yTable, baseRing.userData.zCenterOffset);
-    if (textGeo) parts.push(textGeo);
+    const textGeo = buildSignetTextGeometry(
+      scaledParams,
+      baseRing.userData.yTable,
+      baseRing.userData.zCenterOffset
+    );
+    if (textGeo) {
+      unitPieceVolCm3 += computeGeometryVolumeCm3(textGeo);
+      parts.push(textGeo);
+    }
   }
 
   if (includeSprue) {
-    parts.push(buildSprueGeometry(params, baseRing));
+    const sprueGeo = buildSprueGeometry(scaledParams, baseRing);
+    unitSprueVolCm3 += computeGeometryVolumeCm3(sprueGeo);
+    parts.push(sprueGeo);
   }
 
   if (includeSprue && includeVents) {
@@ -1290,11 +1366,13 @@ export function generateRingPatternGeometry(params) {
       const contact = hits.length
         ? new THREE.Vector3(hits[0].point.x, hits[0].point.y, halfOnly ? 0.65 : zMid)
         : new THREE.Vector3(
-            dir.x * (params.innerDiameterMm / 2 + params.wallThicknessMm),
-            dir.y * (params.innerDiameterMm / 2 + params.wallThicknessMm),
+            dir.x * (scaledParams.innerDiameterMm / 2 + scaledParams.wallThicknessMm),
+            dir.y * (scaledParams.innerDiameterMm / 2 + scaledParams.wallThicknessMm),
             halfOnly ? 0.65 : zMid
           );
-      parts.push(buildOrientedTaperedRod(contact, dir, 0.65, 0.9, 11.0, 0.9, 18));
+      const ventGeo = buildOrientedTaperedRod(contact, dir, 0.65, 0.9, 11.0, 0.9, 18);
+      unitSprueVolCm3 += computeGeometryVolumeCm3(ventGeo);
+      parts.push(ventGeo);
     }
     tmpMat.dispose();
   }
@@ -1317,6 +1395,11 @@ export function generateRingPatternGeometry(params) {
   unitGeo.translate(-cX, -cY, -minZ);
   unitGeo.computeBoundingBox();
 
+  // For both split_half and split_pair, the full cast ring consists of 2 halves
+  const fullCastMult = halfOnly ? 2 : 1;
+  const castPieceVolCm3 = unitPieceVolCm3 * fullCastMult * invVolScale;
+  const castSprueVolCm3 = unitSprueVolCm3 * fullCastMult * invVolScale;
+
   if (patternMode === 'split_pair') {
     const sizeX = unitGeo.boundingBox.max.x - unitGeo.boundingBox.min.x;
     const shift = sizeX * 0.5 + 3.0; // 6 mm gap between halves on build plate
@@ -1331,8 +1414,12 @@ export function generateRingPatternGeometry(params) {
     unitGeo.dispose();
     leftHalf.dispose();
     rightHalf.dispose();
+    pair.userData.pieceVolumeCm3 = castPieceVolCm3;
+    pair.userData.sprueVolumeCm3 = castSprueVolCm3;
     return pair;
   }
 
+  unitGeo.userData.pieceVolumeCm3 = castPieceVolCm3;
+  unitGeo.userData.sprueVolumeCm3 = castSprueVolCm3;
   return unitGeo;
 }
