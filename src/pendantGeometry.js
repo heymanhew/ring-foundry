@@ -1069,7 +1069,7 @@ export function generatePendantPatternGeometry(params) {
     includeSprue = false,
     includeVents = false,
     sprueStyle = 'cylinder',
-    sprueDiameterMm = 3.5,
+    sprueDiameterMm = 2.0,
     sprueLengthMm = 14.0,
     printOrientation = 'flat', // 'flat' | 'upright'
   } = params;

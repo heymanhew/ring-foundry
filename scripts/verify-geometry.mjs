@@ -292,7 +292,7 @@ test('Exact 3D shrinkage 1/(1-s) and sprue-independent piece weight', () => {
     Math.abs(g2s.userData.pieceVolumeCm3 - g2h.userData.pieceVolumeCm3) < 0.002,
     'Piece volume differed between full and split_half'
   );
-  assert.ok(g2s.userData.sprueVolumeCm3 > 0.1, 'Expected non-zero sprueVolumeCm3');
+  assert.ok(g2s.userData.sprueVolumeCm3 > 0.03, 'Expected non-zero sprueVolumeCm3');
 
   [g0, g2, g2s, g2h].forEach((g) => g.dispose());
 });

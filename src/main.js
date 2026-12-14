@@ -95,7 +95,7 @@ const state = {
     includeSprue: false,
     includeVents: false,
     sprueStyle: 'cylinder',
-    sprueDiameterMm: 3.5,
+    sprueDiameterMm: 2.0,
     sprueLengthMm: 14.0,
   },
 
@@ -120,7 +120,7 @@ const state = {
     includeSprue: false,
     overrideSprueLock: false,
     sprueStyle: 'cylinder',
-    sprueDiameterMm: 3.5,
+    sprueDiameterMm: 2.0,
     sprueLengthMm: 14.0,
     printOrientation: 'flat', // 'flat' | 'upright'
     includeVents: false,
@@ -160,7 +160,7 @@ const state = {
     overrideSprueLock: false,
     sprueStyle: 'cylinder',
     sprueSide: '-y',
-    sprueDiameterMm: 3.5,
+    sprueDiameterMm: 2.0,
     sprueLengthMm: 14.0,
     sprueEmbedMm: 1.2,
     standOnSprueBase: true,
