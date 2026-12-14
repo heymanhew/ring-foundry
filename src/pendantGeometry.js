@@ -513,6 +513,7 @@ function buildBailGeometry(params, bodyGeo) {
   const {
     bailStyle = 'solid_tab',
     bailHoleDiamMm = 3.6,
+    bailRotate90 = false,
     thicknessMm = 3.2,
     draftAngleDeg = 4.0,
     profile = 'flat_bevel',
@@ -524,11 +525,22 @@ function buildBailGeometry(params, bodyGeo) {
   const maxY = bodyGeo.boundingBox.max.y;
   const bailThickness = Math.min(thicknessMm, Math.max(2.0, thicknessMm * 0.85));
   const isDouble = profile === 'double_sided';
-  const zOffset = isDouble ? 0.5 * (thicknessMm - bailThickness) : 0;
+  const useSymmetric = isDouble || bailRotate90;
+  const zOffset = useSymmetric ? 0.5 * (thicknessMm - bailThickness) : 0;
+  const zMid = thicknessMm * 0.5;
   const zProbe = isDouble ? thicknessMm * 0.5 : Math.min(0.35, bailThickness * 0.25);
 
   const centerTopY = findCenterTopY(bodyGeo, zProbe);
   const dipDepth = Math.max(0, maxY - centerTopY);
+
+  const applyBailRotation = (geo) => {
+    if (!bailRotate90) return geo;
+    geo.translate(0, 0, -zMid);
+    geo.rotateY(Math.PI / 2);
+    geo.translate(0, 0, zMid);
+    geo.computeVertexNormals();
+    return geo;
+  };
 
   if (bailStyle === 'solid_tab') {
     const tabW = Math.max(5.5, bailHoleDiamMm + 3.2);
@@ -541,7 +553,7 @@ function buildBailGeometry(params, bodyGeo) {
 
     const tabGeo = buildPendantBody({
       shape: 'oval',
-      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      profile: useSymmetric ? 'double_sided' : 'flat_bevel',
       widthMm: tabW,
       heightMm: tabH,
       thicknessMm: bailThickness,
@@ -549,7 +561,7 @@ function buildBailGeometry(params, bodyGeo) {
       draftAngleDeg: Math.max(3.5, draftAngleDeg),
     });
     tabGeo.translate(0, 0.5 * (tabBottomY + tabTopY), zOffset);
-    return tabGeo;
+    return applyBailRotation(tabGeo);
   }
 
   // 'drilled_tab': watertight drafted eyelet torus with 0.00% undercuts!
@@ -561,7 +573,7 @@ function buildBailGeometry(params, bodyGeo) {
 
   // Build CCW 2D cross-section loop in (r, z)
   const loop = [];
-  if (isDouble) {
+  if (useSymmetric) {
     const halfH = bailThickness * 0.5;
     const dOff = Math.min(halfH * draftTan, wallT * 0.3);
     const bev = Math.min(0.35, wallT * 0.22);
@@ -598,7 +610,7 @@ function buildBailGeometry(params, bodyGeo) {
       const [r, z] = loop[j];
       positions[idx] = r * cosT;
       positions[idx + 1] = r * sinT;
-      positions[idx + 2] = z + (isDouble ? bailThickness * 0.5 : 0);
+      positions[idx + 2] = z + (useSymmetric ? bailThickness * 0.5 : 0);
     }
   }
 
@@ -636,7 +648,7 @@ function buildBailGeometry(params, bodyGeo) {
     const stemW = Math.max(3.6, wallT * 2.15);
     const stemGeo = buildPendantBody({
       shape: 'dogtag',
-      profile: isDouble ? 'double_sided' : 'flat_bevel',
+      profile: useSymmetric ? 'double_sided' : 'flat_bevel',
       widthMm: stemW,
       heightMm: stemH,
       thicknessMm: bailThickness,
@@ -647,10 +659,10 @@ function buildBailGeometry(params, bodyGeo) {
     const combinedBail = mergeGeometries([eyelet, stemGeo]);
     eyelet.dispose();
     stemGeo.dispose();
-    return combinedBail;
+    return applyBailRotation(combinedBail);
   }
 
-  return eyelet;
+  return applyBailRotation(eyelet);
 }
 
 /**

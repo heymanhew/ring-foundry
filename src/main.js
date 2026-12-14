@@ -99,6 +99,7 @@ const state = {
     profile: 'flat_bevel',
     bailStyle: 'solid_tab',
     bailHoleDiamMm: 3.6,
+    bailRotate90: false,
     widthMm: 22.0,
     heightMm: 28.0,
     thicknessMm: 3.2,
@@ -117,8 +118,10 @@ const state = {
 
   // Sand-Casting Flask dimensions (default 4.25" x 2.75")
   flask: {
+    shape: 'rect',
     lengthIn: 4.25,
     widthIn: 2.75,
+    diameterIn: 2.5,
     rotated: false, // false => 2.75" X by 4.25" Y (vertical pour axis); true => 4.25" X by 2.75" Y
     safeMarginMm: 12.0,
     showFlask: true,
@@ -259,6 +262,7 @@ const els = {
   pendantBailSizeWrap: $('pendant-bail-size-wrap'),
   pendantBailHole: $('pendant-bail-hole'),
   pendantBailHoleVal: $('pendant-bail-hole-val'),
+  pendantBailRotate90: $('pendant-bail-rotate90'),
   pendantResetDimsBtn: $('pendant-reset-dims-btn'),
   pendantWidth: $('pendant-width'),
   pendantWidthVal: $('pendant-width-val'),
@@ -371,8 +375,13 @@ const els = {
 
   // Flask controls
   flaskFitBadge: $('flask-fit-badge'),
+  flaskShapeGroup: $('flask-shape-group'),
+  flaskRectInputs: $('flask-rect-inputs'),
+  flaskRoundInputs: $('flask-round-inputs'),
   flaskLenIn: $('flask-len-in'),
   flaskWidIn: $('flask-wid-in'),
+  flaskDiamIn: $('flask-diam-in'),
+  flaskDiamMmVal: $('flask-diam-mm-val'),
   flaskMmReadout: $('flask-mm-readout'),
   flaskRotateBtn: $('flask-rotate-btn'),
 
@@ -486,11 +495,58 @@ function rebuildFlaskOverlay() {
   }
   flaskGroup.visible = state.flask.showFlask;
 
+  const margin = state.flask.safeMarginMm;
+  const isRound = state.flask.shape === 'round';
+  els.flaskRectInputs.classList.toggle('hidden', isRound);
+  els.flaskRoundInputs.classList.toggle('hidden', !isRound);
+  els.flaskRotateBtn.classList.toggle('hidden', isRound);
+
+  if (isRound) {
+    const diamMm = Math.max(25, (Number(state.flask.diameterIn) || 2.5) * 25.4);
+    const outerR = diamMm * 0.5;
+    const safeR = Math.max(4, outerR - margin);
+
+    const makeCircleLoop = (r, z, color, dashed = false) => {
+      const segs = 96;
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        const th = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(th) * r, Math.sin(th) * r, z));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 3.0, gapSize: 2.0, transparent: true, opacity: 0.72 })
+        : new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 });
+      const line = new THREE.Line(geo, mat);
+      if (dashed) line.computeLineDistances();
+      return line;
+    };
+
+    flaskGroup.add(makeCircleLoop(outerR, 0.12, 0xe5a94c, false));
+    flaskGroup.add(makeCircleLoop(safeR, 0.14, 0x34c77b, true));
+
+    const safeDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(safeR, 72),
+      new THREE.MeshBasicMaterial({
+        color: 0x34c77b,
+        transparent: true,
+        opacity: 0.04,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    safeDisc.position.z = 0.06;
+    flaskGroup.add(safeDisc);
+
+    els.flaskDiamMmVal.textContent = `${diamMm.toFixed(1)} mm`;
+    els.flaskMmReadout.textContent = `Ø ${diamMm.toFixed(1)} mm (safe Ø ${(safeR * 2).toFixed(1)} mm)`;
+    return;
+  }
+
   const lenMm = Math.max(25, (Number(state.flask.lengthIn) || 4.25) * 25.4);
   const widMm = Math.max(25, (Number(state.flask.widthIn) || 2.75) * 25.4);
   const fx = state.flask.rotated ? lenMm : widMm;
   const fy = state.flask.rotated ? widMm : lenMm;
-  const margin = state.flask.safeMarginMm;
 
   const makeRectLoop = (w, h, z, color, dashed = false) => {
     const hw = w * 0.5;
@@ -1107,7 +1163,7 @@ function rebuildCreatorRing(fitCamera = false) {
 // ---------------------------------------------------------------------------
 function buildPendantFilename() {
   const p = state.pendant;
-  const bailTag = p.bailStyle === 'none' ? '' : `-${p.bailStyle}`;
+  const bailTag = p.bailStyle === 'none' ? '' : `-${p.bailStyle}${p.bailRotate90 ? '-rot90' : ''}`;
   const shrinkTag = p.shrinkagePct > 0 ? `-shrink${p.shrinkagePct.toFixed(1)}pct` : '';
   const sprueTag = p.includeSprue
     ? `-sprue-${p.sprueStyle}${p.includeVents ? '-vents' : ''}`
@@ -1125,6 +1181,7 @@ function rebuildPendant(fitCamera = false) {
   els.pendantDraftVal.textContent = `${p.draftAngleDeg.toFixed(1)}°`;
   els.pendantBailHoleVal.textContent = `${p.bailHoleDiamMm.toFixed(1)} mm`;
   els.pendantBailSizeWrap.classList.toggle('hidden', p.bailStyle === 'none');
+  els.pendantBailRotate90.checked = Boolean(p.bailRotate90);
   els.pendantShrinkVal.textContent = `${p.shrinkagePct.toFixed(1)}%`;
   els.pendantSprueOptions.classList.toggle('hidden', !p.includeSprue);
   els.pendantSprueDiamVal.textContent = `${p.sprueDiameterMm.toFixed(2)} mm`;
@@ -1140,6 +1197,7 @@ function rebuildPendant(fitCamera = false) {
     profile: p.profile,
     bailStyle: p.bailStyle,
     bailHoleDiamMm: p.bailHoleDiamMm,
+    bailRotate90: p.bailRotate90,
     widthMm: p.widthMm,
     heightMm: p.heightMm,
     thicknessMm: p.thicknessMm,
@@ -1553,19 +1611,47 @@ function updateMetricsUI(geometry, scale) {
   els.statNormals.textContent = stats.invertedNormals ? 'Check normals' : 'Outward ✓';
   els.statNormals.style.color = stats.invertedNormals ? 'var(--warn)' : 'var(--good)';
 
-  // Flask Fit Check against inside dimensions (default 4.25" x 2.75" = 107.95 x 69.85 mm)
+  // Flask Fit Check (supports Rectangular or Round Delft-clay flask!)
+  const margin = state.flask.safeMarginMm;
+  const isRoundFlask = state.flask.shape === 'round';
   const flaskLenMm = Math.max(25, (Number(state.flask.lengthIn) || 4.25) * 25.4);
   const flaskWidMm = Math.max(25, (Number(state.flask.widthIn) || 2.75) * 25.4);
+  const flaskDiamMm = Math.max(25, (Number(state.flask.diameterIn) || 2.5) * 25.4);
   const flaskLong = Math.max(flaskLenMm, flaskWidMm);
   const flaskShort = Math.min(flaskLenMm, flaskWidMm);
-  const margin = state.flask.safeMarginMm;
 
-  // When pressing into a horizontal flask, the pattern lays across its two largest spans
   const sortedDims = [stats.sizeX, stats.sizeY, stats.sizeZ].sort((a, b) => b - a);
   const patLong = sortedDims[0];
   const patShort = sortedDims[1];
-  const fitsInsideWall = patLong <= flaskLong && patShort <= flaskShort;
-  const fitsSafeMargin = patLong <= flaskLong - margin * 2 && patShort <= flaskShort - margin * 2;
+
+  let patCircleDiam = patLong;
+  if (isRoundFlask) {
+    geometry.computeBoundingBox();
+    const bb = geometry.boundingBox;
+    const axisSpans = [
+      { idx: 0, span: bb.max.x - bb.min.x, mid: 0.5 * (bb.min.x + bb.max.x) },
+      { idx: 1, span: bb.max.y - bb.min.y, mid: 0.5 * (bb.min.y + bb.max.y) },
+      { idx: 2, span: bb.max.z - bb.min.z, mid: 0.5 * (bb.min.z + bb.max.z) },
+    ].sort((a, b) => b.span - a.span);
+    const a0 = axisSpans[0];
+    const a1 = axisSpans[1];
+    const pos = geometry.getAttribute('position');
+    let maxR2 = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const du = (pos.array[i * 3 + a0.idx] - a0.mid) * scale;
+      const dv = (pos.array[i * 3 + a1.idx] - a1.mid) * scale;
+      const r2 = du * du + dv * dv;
+      if (r2 > maxR2) maxR2 = r2;
+    }
+    patCircleDiam = 2 * Math.sqrt(maxR2);
+  }
+
+  const fitsInsideWall = isRoundFlask
+    ? patCircleDiam <= flaskDiamMm
+    : patLong <= flaskLong && patShort <= flaskShort;
+  const fitsSafeMargin = isRoundFlask
+    ? patCircleDiam <= Math.max(0, flaskDiamMm - margin * 2)
+    : patLong <= flaskLong - margin * 2 && patShort <= flaskShort - margin * 2;
 
   els.flaskFitBadge.classList.remove('good-pill', 'warn-pill', 'bad-pill');
   if (fitsSafeMargin) {
@@ -1675,7 +1761,24 @@ function updateMetricsUI(geometry, scale) {
   }
 
   // 2. Flask Fit Check
-  if (!fitsInsideWall) {
+  if (isRoundFlask) {
+    if (!fitsInsideWall) {
+      checks.push({
+        cls: 'warn',
+        text: `Pattern span (Ø ${patCircleDiam.toFixed(1)} mm) exceeds your ${state.flask.diameterIn}" round flask interior (Ø ${flaskDiamMm.toFixed(1)} mm).`,
+      });
+    } else if (!fitsSafeMargin) {
+      checks.push({
+        cls: 'warn',
+        text: `Fits inside your ${state.flask.diameterIn}" round flask (Ø ${flaskDiamMm.toFixed(1)} mm), but leaves < ${margin} mm of packed sand clearance near the wall.`,
+      });
+    } else {
+      checks.push({
+        cls: 'ok',
+        text: `Fits inside your ${state.flask.diameterIn}" round flask (Ø ${flaskDiamMm.toFixed(1)} mm) with ≥ ${margin} mm safe sand wall clearance.`,
+      });
+    }
+  } else if (!fitsInsideWall) {
     checks.push({
       cls: 'warn',
       text: `Pattern footprint (${patLong.toFixed(1)} × ${patShort.toFixed(1)} mm) exceeds your ${state.flask.lengthIn}" × ${state.flask.widthIn}" flask interior (${flaskLong.toFixed(1)} × ${flaskShort.toFixed(1)} mm).`,
@@ -1768,7 +1871,14 @@ function updateMetricsUI(geometry, scale) {
     if (p.bailStyle === 'solid_tab') {
       checks.push({
         cls: 'ok',
-        text: 'Solid Bail Tab avoids fragile sand cores — simply drill your jump-ring hole after casting.',
+        text: p.bailRotate90
+          ? '90° Rotated Solid Bail Tab avoids fragile horizontal sand cores — drill sideways for a direct chain pass-through after casting.'
+          : 'Solid Bail Tab avoids fragile sand cores — simply drill your jump-ring hole after casting.',
+      });
+    } else if (p.bailStyle === 'drilled_tab' && p.bailRotate90) {
+      checks.push({
+        cls: 'warn',
+        text: '90° Rotated Open Bail Hole runs horizontally (chain-through-side): great for lost-wax/resin casting, but creates an undercut hole in 2-part sand — switch to Solid Bail Tab and drill after casting for Delft clay.',
       });
     }
   } else {
@@ -1978,6 +2088,7 @@ function initUi() {
   els.pendantBevel.value = String(state.pendant.edgeBevelMm);
   els.pendantDraft.value = String(state.pendant.draftAngleDeg);
   els.pendantBailHole.value = String(state.pendant.bailHoleDiamMm);
+  els.pendantBailRotate90.checked = state.pendant.bailRotate90;
   els.pendantShrinkSlider.value = String(state.pendant.shrinkagePct);
   els.pendantIncludeSprue.checked = state.pendant.includeSprue;
   els.pendantSprueStyle.value = state.pendant.sprueStyle;
@@ -1997,6 +2108,10 @@ function initUi() {
   els.viewerIncludeVents.checked = state.viewer.includeVents;
   els.flaskLenIn.value = String(state.flask.lengthIn);
   els.flaskWidIn.value = String(state.flask.widthIn);
+  els.flaskDiamIn.value = state.flask.diameterIn.toFixed(2);
+  for (const b of els.flaskShapeGroup.querySelectorAll('.seg-btn')) {
+    b.classList.toggle('active', b.dataset.fshape === state.flask.shape);
+  }
 
   // Populate Alloy dropdowns (Ring & Pendant)
   for (const alloy of ALLOYS) {
@@ -2454,6 +2569,11 @@ function initUi() {
     rebuildPendant(false);
   });
 
+  els.pendantBailRotate90.addEventListener('change', () => {
+    state.pendant.bailRotate90 = els.pendantBailRotate90.checked;
+    rebuildPendant(false);
+  });
+
   els.pendantWidth.addEventListener('input', () => {
     state.pendant.widthMm = parseFloat(els.pendantWidth.value);
     if (state.pendant.shape === 'coin') {
@@ -2545,12 +2665,25 @@ function initUi() {
   const onFlaskChange = () => {
     state.flask.lengthIn = Math.max(1.5, parseFloat(els.flaskLenIn.value) || 4.25);
     state.flask.widthIn = Math.max(1.5, parseFloat(els.flaskWidIn.value) || 2.75);
+    state.flask.diameterIn = Math.max(1.25, parseFloat(els.flaskDiamIn.value) || 2.5);
     rebuildFlaskOverlay();
     const { geometry, scale } = getActiveGeometryAndScale();
     if (geometry) updateMetricsUI(geometry, scale);
   };
+  els.flaskShapeGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fshape]');
+    if (!btn) return;
+    state.flask.shape = btn.dataset.fshape;
+    for (const b of els.flaskShapeGroup.querySelectorAll('.seg-btn')) {
+      b.classList.toggle('active', b === btn);
+    }
+    rebuildFlaskOverlay();
+    const { geometry, scale } = getActiveGeometryAndScale();
+    if (geometry) updateMetricsUI(geometry, scale);
+  });
   els.flaskLenIn.addEventListener('input', onFlaskChange);
   els.flaskWidIn.addEventListener('input', onFlaskChange);
+  els.flaskDiamIn.addEventListener('input', onFlaskChange);
   els.flaskRotateBtn.addEventListener('click', () => {
     state.flask.rotated = !state.flask.rotated;
     rebuildFlaskOverlay();
