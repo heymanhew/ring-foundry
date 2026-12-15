@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
-    <script type="module" crossorigin src="./assets/index-C8JgM2S_.js"></script>
+    <script type="module" crossorigin src="./assets/index-Cgn-Iemt.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-ClNFfDI9.css">
   </head>
   <body>
@@ -889,6 +889,24 @@
           <button type="button" id="nosprue-add-btn" class="btn btn-primary full-w">Add a Sprue First</button>
           <button type="button" id="nosprue-export-anyway-btn" class="btn btn-secondary full-w">Export Without Sprue</button>
           <button type="button" id="nosprue-cancel-btn" class="btn btn-ghost full-w">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Developer Mode Warning Confirmation Modal -->
+    <div id="channel-switch-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="channel-modal-title">
+      <div class="modal-card">
+        <div class="modal-icon" aria-hidden="true">⚠</div>
+        <h3 id="channel-modal-title">Enter Developer Mode?</h3>
+        <p>
+          Developer Mode previews experimental features — some work well, while others still have <strong>known bugs involving sprue placement and overall 3D printability</strong>. Always inspect exported STLs carefully in your slicer.
+        </p>
+        <p style="margin-top:-6px;">
+          Switching modes reloads the app, so <strong>you will lose any unsaved progress</strong> on the ring, pendant, or STL you are currently designing.
+        </p>
+        <div class="modal-actions">
+          <a href="./dev/" id="channel-confirm-btn" class="btn btn-primary full-w" style="text-decoration:none;">Continue to Dev Mode</a>
+          <button type="button" id="channel-cancel-btn" class="btn btn-secondary full-w">Stay in Stable</button>
         </div>
       </div>
     </div>
