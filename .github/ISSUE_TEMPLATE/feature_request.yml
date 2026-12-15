@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new ring profile, pendant shape, casting tool, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea from the jeweler's bench or 3D printer? Share it here! Remember that Ring Foundry Studio prioritizes **sand-castable (zero-undercut)** patterns whenever possible.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What jewelry or casting workflow would this help with?
+      description: Explain the use case (Delft clay, Petrobond, lost-wax, 3D printing, sizing, etc.).
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed feature or behavior
+      description: Describe how you'd like it to look or behave in the app.
+    validations:
+      required: true
+
+  - type: textarea
+    id: castability
+    attributes:
+      label: Sand-casting / undercut notes (optional)
+      description: Does this shape pull cleanly from a 2-part sand mold, or would it require a split/core/post-drilling?

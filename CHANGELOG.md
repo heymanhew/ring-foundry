@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to **Ring Foundry Studio** are documented in this file.
+
+## Unreleased (`main` — Developer Mode)
+
+### Added (Developer Mode Preview)
+- **Letter / Initial Pendants** (`A–Z`, `0–9`, 1–3 characters) across 4 offline bundled jewelry fonts (**Signet Bookman**, **Classic Serif**, **Modern Sans**, **Calligraphic Script**) with automatic Center-of-Mass balanced single or twin top bails (`<= 0.1%` undercut across all 104 uppercase combinations).
+- **Raised Letters / Monograms on Signet Rings** with font, scale, relief height, and `0° / 90° / 180° / 270°` orientation controls.
+- **Jeweler Face-Split Export Modes:** **Split Crown / Shank** (`Y = 0`) and **Split Across Face (L / R ×2)** (`X = 0`) with verified outward cut-face caps.
+- **Automated Verification Suite (`npm test`):** Directed-edge manifold, STL round-trip, undercut, shrinkage, weight invariance, and ring-size checks in `scripts/verify-geometry.mjs`.
+
+## Stable (`stable` — Live Release)
+
+### Added
+- **Viewport Shading Modes:** Distraction-free **Flat** shading as the default look, plus **Satin** (cast silver finish) and **Polished** (studio environment silver) buttons in the bottom toolbar alongside Gold, Bronze, PLA, and Draft Check.
+- **Round Flask Option:** Toggle between Rectangular (`4.25" × 2.75"`) and **Round** (`2.50"` default diameter / `63.5 mm`) sand-casting flasks with circular 3D wall + safe-sand overlay and exact bounding-circle fit checks.
+- **`.999 Fine Silver` Alloy Preset:** Verified `10.49 g/cm³` density and `1.9%` casting shrinkage preset in both alloy selectors and the weight table.
+- **90° Pendant Bail Rotation Toggle:** Rotate top bails perpendicular to the pendant face (`Chain Through Side`) with automatic sand-casting checklist guidance.
+- **Straight Cylinder (Non-Tapered) Sprue:** Set as the default sprue style at **`2.0 mm`** neck diameter across Ring Creator, Pendant Creator, and STL Inspector.
+- **No-Sprue Export Confirmation Modal:** Alerts before exporting an STL without an attached pouring sprue (automatically skipped in STL Inspector when an existing sprue is detected).
+- **Dual-Channel GitHub Pages Hosting:** Seamless one-click **Dev Mode** toggle between Stable (`/`) and Developer Mode (`/dev/`).
+
+### Fixed
+- **UK / AU Ring Size Conversion:** Replaced approximate linear lookup with exact **BS 6820** inner-circumference math (`37.50 mm + 1.25 mm` per full letter, including half-steps above `Z`).
+- **Accurate Metal Weight & Melt Charge:** Separated finished piece volume (excluding shrinkage oversize and sprues) from attached sprue volume so melt estimates never double-count the sprue.
+- **Full 3D Shrinkage Compensation (`1 / (1 - s)`):** Scaled all ring dimensions uniformly by the exact inverse shrinkage factor while keeping pouring sprues at exact millimeter sizes.
+- **Sprue Attachment Audit & Fixes:** Added shank-hugging gate arcs (`hugArc`) to Cylinder, Cone, and Y-Branch sprues, matched the Tapered profile's `0.94×` bottom wall, and eliminated thin-wall Y-Branch bore punch-through.
+- **Server & Launcher Hardening:** Fixed `DIST_DIR + path.sep` check, URI decoding, and safe error-handled file streams in `server.mjs`; updated `start.sh`, `start.bat`, and `start.ps1` for fresh git clones.
+
+## v2.0
+
+### Added
+- **Pendant Creator** with 9 zero-undercut shapes (Coin, Oval, Teardrop, Dog Tag, Shield, Hexagon, Octagon, Diamond, cleft-bridged Heart), 4 relief profiles, and 3 top bail styles.
+- **STL Inspector Ring-Aware Deformers:** Automatic ring bore detection, existing-sprue auto-detection, 6 cylindrical ring deformers, 90° model rotation controls, 2-point caliper, cross-section slicer, and auto-selected pull axis.
+- **Sand-Casting Flask Overlay & Live Undercut Audit** with true per-triangle geometric Draft Check shading.
+- **Automatic Touch-Optimized Mobile Layout** with HiDPI canvas fix, center-locked pinch zoom, double-tap refocus, and quick-navigation controls.
+- **Expanded Ring Profiles:** 8 sand-castable profiles (added Tapered and Cathedral) and 7 Signet shapes, Comfort Fit inner bevel, Bottom Shank Taper, and Reset button.
+
+## v1.0
+
+### Added
+- Initial **Ring Pattern Creator** (US 3–15, shrinkage presets, 6 profiles, 4 sprue styles, Flat/Upright & Split Half/Pair exports) and local offline **STL Viewer**.

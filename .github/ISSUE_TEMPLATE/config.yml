@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Open Ring Foundry Studio (Stable)
+    url: https://heymanhew.github.io/ring-foundry/
+    about: Launch the live Stable web app directly in your browser (no download required).
+  - name: Open Developer Mode (Experimental)
+    url: https://heymanhew.github.io/ring-foundry/dev/
+    about: Preview upcoming features currently being tested on main.
