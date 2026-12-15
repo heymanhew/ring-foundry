@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a 3D geometry, sizing, slicer, casting, or UI bug in Ring Foundry Studio
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **Ring Foundry Studio**! Please share as many details as you can so we can reproduce the issue quickly.
+
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Channel / Version
+      options:
+        - Stable (heymanhew.github.io/ring-foundry/)
+        - Developer Mode (heymanhew.github.io/ring-foundry/dev/)
+        - Local (git clone / localhost)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: App Area
+      options:
+        - Ring Creator
+        - Pendant Creator
+        - STL Inspector / Resizer
+        - Export / Slicer / 3D Print
+        - Sand-Casting Undercut / Flask / Sizing Math
+        - Mobile / Viewport Navigation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to see instead.
+      placeholder: "Example: Exporting a Signet ring with a 2.0 mm cylinder sprue showed a gap in OrcaSlicer..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce (settings used)
+      description: Include ring/pendant size, profile/shape, sprue style, split mode, or imported STL details if applicable.
+      placeholder: |
+        1. Open Ring Creator
+        2. Select profile: ...
+        3. Enable sprue: ...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Device, Browser & Slicer (optional)
+      placeholder: "e.g., Windows 11 / Chrome 131 / OrcaSlicer 2.2, or Pixel / Chrome Mobile"
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or Console Errors (optional)
+      description: Drag and drop screenshots or paste any browser console errors here.
