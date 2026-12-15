@@ -164,7 +164,7 @@ const state = {
 
   // Viewport display state
   viewport: {
-    materialPreset: 'silver', // 'silver' | 'gold' | 'bronze' | 'pla' | 'draft'
+    materialPreset: 'flat', // 'flat' | 'satin' | 'silver' | 'gold' | 'bronze' | 'pla' | 'draft'
     pullAxis: 'z', // 'z' | 'y' | 'x'
     wireframe: false,
     showPartingPlane: false,
@@ -414,20 +414,24 @@ renderer.toneMappingExposure = 1.15;
 renderer.localClippingEnabled = true;
 els.viewport.appendChild(renderer.domElement);
 
-// Procedural metallic studio environment (no external HDRI needed)
+// Procedural metallic studio environment (enabled only for metallic presets like Satin / Polished / Gold / Bronze)
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
-scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+const studioEnvTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = null;
 
-// Key / Fill / Rim lights
-const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.35);
+// Hemisphere + Key / Fill / Rim lights
+const hemiLight = new THREE.HemisphereLight(0xdce6f5, 0x262c3a, 0.45);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff6ea, 1.85);
 keyLight.position.set(45, 70, 50);
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0xb9d0f5, 0.55);
+const fillLight = new THREE.DirectionalLight(0xb9d0f5, 0.85);
 fillLight.position.set(-55, 25, -40);
 scene.add(fillLight);
 
-const rimLight = new THREE.DirectionalLight(0xf6c77c, 0.45);
+const rimLight = new THREE.DirectionalLight(0xf6c77c, 0.65);
 rimLight.position.set(0, -35, -50);
 scene.add(rimLight);
 
@@ -619,6 +623,20 @@ scene.add(caliperGroup);
 
 // Materials
 const standardMaterials = {
+  flat: new THREE.MeshStandardMaterial({
+    color: 0xcbd3de,
+    metalness: 0.08,
+    roughness: 0.62,
+    flatShading: true,
+    side: THREE.DoubleSide,
+  }),
+  satin: new THREE.MeshStandardMaterial({
+    color: 0xe4e9ef,
+    metalness: 0.82,
+    roughness: 0.36,
+    envMapIntensity: 0.38,
+    side: THREE.DoubleSide,
+  }),
   silver: new THREE.MeshStandardMaterial({
     color: 0xe8ecf0,
     metalness: 0.94,
@@ -668,11 +686,43 @@ const sprueAccentMaterial = new THREE.MeshStandardMaterial({
   side: THREE.DoubleSide,
 });
 
+function applyLightingForPreset(preset) {
+  if (preset === 'flat' || preset === 'pla') {
+    scene.environment = null;
+    hemiLight.intensity = 0.45;
+    keyLight.intensity = 1.85;
+    fillLight.intensity = 0.85;
+    rimLight.intensity = 0.65;
+  } else if (preset === 'satin') {
+    scene.environment = studioEnvTexture;
+    hemiLight.intensity = 0.25;
+    keyLight.intensity = 1.35;
+    fillLight.intensity = 0.55;
+    rimLight.intensity = 0.45;
+  } else {
+    scene.environment = studioEnvTexture;
+    hemiLight.intensity = 0.0;
+    keyLight.intensity = 1.35;
+    fillLight.intensity = 0.55;
+    rimLight.intensity = 0.45;
+  }
+
+  const isFlat = preset === 'flat';
+  if (sprueAccentMaterial.flatShading !== isFlat) {
+    sprueAccentMaterial.flatShading = isFlat;
+    sprueAccentMaterial.metalness = isFlat ? 0.12 : 0.72;
+    sprueAccentMaterial.roughness = isFlat ? 0.58 : 0.28;
+    sprueAccentMaterial.needsUpdate = true;
+  }
+}
+
 function getActiveMaterial() {
+  const preset = state.viewport.materialPreset;
+  applyLightingForPreset(preset);
   const mat =
-    state.viewport.materialPreset === 'draft'
+    preset === 'draft'
       ? draftMaterial
-      : standardMaterials[state.viewport.materialPreset] || standardMaterials.silver;
+      : standardMaterials[preset] || standardMaterials.flat;
   mat.clippingPlanes = activeClipPlanes;
   mat.needsUpdate = true;
   return mat;
