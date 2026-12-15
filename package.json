@@ -1,6 +1,8 @@
 {
   "name": "ring-foundry",
   "version": "2.0.0",
+  "license": "AGPL-3.0-only",
+  "author": "Matthew Hodge (@heymanhew)",
   "private": true,
   "type": "module",
   "scripts": {
