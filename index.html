@@ -56,10 +56,10 @@
       <!-- Developer Mode Preview Banner -->
       <div id="dev-mode-banner" class="dev-banner" role="status">
         <span class="dev-banner-text">
-          <strong>Developer Mode:</strong> Previewing experimental features that may still have bugs.
+          <strong>Developer Mode:</strong> Experimental preview — some features still have bugs with sprue placement and overall printability.
         </span>
         <div class="dev-banner-actions">
-          <a href="../" class="dev-banner-link">Switch to Stable</a>
+          <a href="../" class="dev-banner-link js-switch-stable">Switch to Stable</a>
           <button
             type="button"
             class="dev-banner-close"
@@ -978,6 +978,21 @@
           <button type="button" id="nosprue-add-btn" class="btn btn-primary full-w">Add a Sprue First</button>
           <button type="button" id="nosprue-export-anyway-btn" class="btn btn-secondary full-w">Export Without Sprue</button>
           <button type="button" id="nosprue-cancel-btn" class="btn btn-ghost full-w">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Return to Stable Confirmation Modal -->
+    <div id="channel-switch-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="channel-modal-title">
+      <div class="modal-card">
+        <div class="modal-icon" aria-hidden="true">⚠</div>
+        <h3 id="channel-modal-title">Return to Stable Mode?</h3>
+        <p>
+          Switching back to <strong>Stable</strong> reloads the app and <strong>will clear any unsaved progress</strong> on the ring, pendant, or STL you are currently designing.
+        </p>
+        <div class="modal-actions">
+          <a href="../" id="channel-confirm-btn" class="btn btn-primary full-w" style="text-decoration:none;">Switch to Stable</a>
+          <button type="button" id="channel-cancel-btn" class="btn btn-secondary full-w">Stay in Dev Mode</button>
         </div>
       </div>
     </div>

@@ -398,11 +398,13 @@ const els = {
   toggleGrid: $('toggle-grid'),
   cameraGroup: $('camera-group'),
 
-  // No-Sprue Export Modal
+  // No-Sprue Export Modal & Channel Switch Modal
   noSprueModal: $('nosprue-modal'),
   noSprueAddBtn: $('nosprue-add-btn'),
   noSprueExportAnywayBtn: $('nosprue-export-anyway-btn'),
   noSprueCancelBtn: $('nosprue-cancel-btn'),
+  channelSwitchModal: $('channel-switch-modal'),
+  channelCancelBtn: $('channel-cancel-btn'),
 
   // Flask controls
   flaskFitBadge: $('flask-fit-badge'),
@@ -2703,10 +2705,26 @@ function initUi() {
     if (e.target === els.noSprueModal) closeNoSprueModal();
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.noSprueModal.classList.contains('hidden')) {
-      closeNoSprueModal();
+    if (e.key === 'Escape') {
+      if (!els.noSprueModal.classList.contains('hidden')) closeNoSprueModal();
+      if (els.channelSwitchModal && !els.channelSwitchModal.classList.contains('hidden')) {
+        els.channelSwitchModal.classList.add('hidden');
+      }
     }
   });
+  if (els.channelSwitchModal) {
+    const closeChannelModal = () => els.channelSwitchModal.classList.add('hidden');
+    for (const link of document.querySelectorAll('a.channel-toggle, a.js-switch-stable')) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        els.channelSwitchModal.classList.remove('hidden');
+      });
+    }
+    els.channelCancelBtn?.addEventListener('click', closeChannelModal);
+    els.channelSwitchModal.addEventListener('click', (e) => {
+      if (e.target === els.channelSwitchModal) closeChannelModal();
+    });
+  }
   els.noSprueAddBtn.addEventListener('click', () => {
     closeNoSprueModal();
     // Switch mobile drawer back to Design Controls if user was on Specs
