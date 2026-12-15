@@ -86,3 +86,13 @@ npm run deploy       # Build both channels and publish to GitHub Pages (gh-pages
 - **[Security Policy](./SECURITY.md)** — client-side privacy architecture & vulnerability reporting.
 - **[Changelog](./CHANGELOG.md)** — release history across Stable and Developer Mode.
 
+---
+
+## License
+
+Copyright (c) 2026 **Matthew Hodge** (`@heymanhew`)
+
+Ring Foundry Studio is licensed under the **GNU Affero General Public License v3.0 ([AGPL-3.0](./LICENSE))**. Anyone is free to use, fork, and modify the software with attribution, provided modified or hosted versions are shared under the same AGPL-3.0 license.
+
+> **Note for Jewelers & Makers:** The AGPL-3.0 license applies only to the Ring Foundry Studio source code — **not** to the `.stl` patterns you export or the physical jewelry you print and cast. Everything you design and cast with this app belongs 100% to you for personal or commercial use.
+
