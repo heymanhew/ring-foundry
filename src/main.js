@@ -196,6 +196,8 @@ const els = {
   noSprueAddBtn: $('nosprue-add-btn'),
   noSprueExportAnywayBtn: $('nosprue-export-anyway-btn'),
   noSprueCancelBtn: $('nosprue-cancel-btn'),
+  channelSwitchModal: $('channel-switch-modal'),
+  channelCancelBtn: $('channel-cancel-btn'),
 
   // Creator inputs
   customDiamToggle: $('custom-diam-toggle'),
@@ -2562,10 +2564,26 @@ function initUi() {
     if (e.target === els.noSprueModal) closeNoSprueModal();
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.noSprueModal.classList.contains('hidden')) {
-      closeNoSprueModal();
+    if (e.key === 'Escape') {
+      if (!els.noSprueModal.classList.contains('hidden')) closeNoSprueModal();
+      if (els.channelSwitchModal && !els.channelSwitchModal.classList.contains('hidden')) {
+        els.channelSwitchModal.classList.add('hidden');
+      }
     }
   });
+  if (els.channelSwitchModal) {
+    const closeChannelModal = () => els.channelSwitchModal.classList.add('hidden');
+    for (const link of document.querySelectorAll('a.channel-toggle')) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        els.channelSwitchModal.classList.remove('hidden');
+      });
+    }
+    els.channelCancelBtn?.addEventListener('click', closeChannelModal);
+    els.channelSwitchModal.addEventListener('click', (e) => {
+      if (e.target === els.channelSwitchModal) closeChannelModal();
+    });
+  }
   els.noSprueAddBtn.addEventListener('click', () => {
     closeNoSprueModal();
     els.workspace.classList.remove('mobile-show-specs');
