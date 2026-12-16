@@ -6,7 +6,7 @@ import {
   shrinkageScaleFactor,
   computeGeometryVolumeCm3,
 } from './ringGeometry.js';
-import { buildDraftedTextGeometry, computeMeshCenterOfMassXY } from './fonts.js';
+import { buildDraftedTextGeometry, computeMeshCenterOfMassXY, sanitizeJewelryText } from './fonts.js';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -1090,7 +1090,7 @@ export function generatePendantPatternGeometry(params) {
   let balanceInfo = null;
 
   if (shape === 'letter') {
-    const cleanLetter = String(letterChar || 'A').trim().slice(0, 3) || 'A';
+    const cleanLetter = sanitizeJewelryText(letterChar, letterFont, 3).trim() || 'A';
     body = buildDraftedTextGeometry({
       text: cleanLetter,
       fontId: letterFont,

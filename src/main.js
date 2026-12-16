@@ -26,7 +26,7 @@ import {
   PENDANT_BAILS,
   generatePendantPatternGeometry,
 } from './pendantGeometry.js';
-import { JEWELRY_FONTS } from './fonts.js';
+import { JEWELRY_FONTS, sanitizeJewelryText } from './fonts.js';
 import { detectRingBore, deformRingGeometry, detectExistingSprue } from './ringDeformer.js';
 import {
   parseStlArrayBuffer,
@@ -2568,7 +2568,22 @@ function initUi() {
   });
 
   els.signetTextInput.addEventListener('input', () => {
-    state.creator.signetText = els.signetTextInput.value;
+    const raw = els.signetTextInput.value;
+    const clean = sanitizeJewelryText(raw, state.creator.signetFont, 3);
+    if (clean !== raw) {
+      els.signetTextInput.value = clean;
+      const hint = $('signet-text-hint');
+      if (hint) {
+        hint.textContent = 'Unsupported symbol blocked — use A–Z, 0–9, & + - . ! ?';
+        hint.style.color = '#fbbf24';
+        clearTimeout(hint._t);
+        hint._t = setTimeout(() => {
+          hint.textContent = 'Allowed: A–Z, 0–9, & + - . ! ?';
+          hint.style.color = '';
+        }, 2800);
+      }
+    }
+    state.creator.signetText = clean;
     rebuildCreatorRing(false);
   });
 
@@ -2580,6 +2595,9 @@ function initUi() {
 
   els.signetFontSelect.addEventListener('change', () => {
     state.creator.signetFont = els.signetFontSelect.value;
+    const clean = sanitizeJewelryText(els.signetTextInput.value, state.creator.signetFont, 3);
+    if (clean !== els.signetTextInput.value) els.signetTextInput.value = clean;
+    state.creator.signetText = clean;
     rebuildCreatorRing(false);
   });
 
@@ -2775,12 +2793,30 @@ function initUi() {
 
   // Pendant Creator Controls
   els.pendantLetterInput.addEventListener('input', () => {
-    state.pendant.letterChar = els.pendantLetterInput.value || 'A';
+    const raw = els.pendantLetterInput.value;
+    const clean = sanitizeJewelryText(raw, state.pendant.letterFont, 3);
+    if (clean !== raw) {
+      els.pendantLetterInput.value = clean;
+      const hint = $('pendant-letter-hint');
+      if (hint) {
+        hint.textContent = 'Unsupported symbol blocked — use A–Z, 0–9, & + - . ! ?';
+        hint.style.color = '#fbbf24';
+        clearTimeout(hint._t);
+        hint._t = setTimeout(() => {
+          hint.textContent = 'Allowed: A–Z, 0–9, & + - . ! ?';
+          hint.style.color = '';
+        }, 2800);
+      }
+    }
+    state.pendant.letterChar = clean.trim() || 'A';
     rebuildPendant(false);
   });
 
   els.pendantLetterFont.addEventListener('change', () => {
     state.pendant.letterFont = els.pendantLetterFont.value;
+    const clean = sanitizeJewelryText(els.pendantLetterInput.value, state.pendant.letterFont, 3);
+    if (clean !== els.pendantLetterInput.value) els.pendantLetterInput.value = clean;
+    state.pendant.letterChar = clean.trim() || 'A';
     rebuildPendant(false);
   });
 

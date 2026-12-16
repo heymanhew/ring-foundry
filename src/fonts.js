@@ -4,7 +4,6 @@ import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import serifData from './fonts/serif.json' with { type: 'json' };
 import bookmanData from './fonts/bookman.json' with { type: 'json' };
 import sansData from './fonts/sans.json' with { type: 'json' };
-import scriptData from './fonts/script.json' with { type: 'json' };
 
 const loader = new FontLoader();
 
@@ -12,18 +11,41 @@ const PARSED_FONTS = {
   serif: loader.parse(serifData),
   bookman: loader.parse(bookmanData),
   sans: loader.parse(sansData),
-  script: loader.parse(scriptData),
 };
 
 export const JEWELRY_FONTS = [
   { id: 'serif', name: 'Classic Serif', description: 'Timeless Palatino-style jewelry serif.' },
   { id: 'bookman', name: 'Signet Bookman', description: 'Bold vintage serif with thick, sand-cast-friendly strokes.' },
   { id: 'sans', name: 'Modern Sans', description: 'Clean contemporary geometric block lettering.' },
-  { id: 'script', name: 'Calligraphic Script', description: 'Flowing cursive initial style.' },
 ];
+
+/**
+ * Explicit allowlist of castable characters supported across our jewelry fonts.
+ * Blocks unsupported symbols (@ # $ % ^ * ( ) _ = [ ] { } \ | ; : < > / ~ ` etc.)
+ * so Three.js FontLoader can never substitute '?' for a missing glyph.
+ */
+export const SUPPORTED_TEXT_CHAR_RE = /^[A-Za-z0-9&+\-.,!'"? ]$/;
 
 export function getJewelryFont(fontId = 'serif') {
   return PARSED_FONTS[fontId] || PARSED_FONTS.serif;
+}
+
+/**
+ * Strips any character that is not explicitly allowed or lacks a real glyph in the selected font.
+ * Guarantees that unsupported symbols can never be entered or rendered as '?' on 3D geometry.
+ */
+export function sanitizeJewelryText(raw, fontId = 'bookman', maxLen = 3) {
+  const font = getJewelryFont(fontId);
+  const glyphs = font?.data?.glyphs || {};
+  const str = String(raw ?? '');
+  let out = '';
+  for (const ch of str) {
+    if (!SUPPORTED_TEXT_CHAR_RE.test(ch)) continue;
+    if (ch !== ' ' && !Object.prototype.hasOwnProperty.call(glyphs, ch)) continue;
+    out += ch;
+    if (out.length >= maxLen) break;
+  }
+  return out;
 }
 
 /**
@@ -42,7 +64,7 @@ export function buildDraftedTextGeometry({
   draftDeg = 4.0,
   curveSegments = 10,
 }) {
-  const clean = String(text || '').trim().slice(0, 4);
+  const clean = sanitizeJewelryText(text, fontId, 4).trim();
   if (!clean) return null;
 
   const font = getJewelryFont(fontId);

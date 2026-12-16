@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildDraftedTextGeometry } from './fonts.js';
+import { buildDraftedTextGeometry, sanitizeJewelryText } from './fonts.js';
 
 /**
  * Parametric, strictly watertight manifold BufferGeometry generator for sand-casting ring patterns.
@@ -542,7 +542,7 @@ function buildSignetTextGeometry(params, yTable, zCenter) {
     signetTextRotationDeg = 0,
   } = params;
 
-  const clean = String(signetText || '').trim().slice(0, 3);
+  const clean = sanitizeJewelryText(signetText, signetFont, 3).trim();
   if (profile !== 'signet' || !clean) return null;
 
   const scaleFrac = clamp(signetTextScalePct / 100, 0.3, 0.92);

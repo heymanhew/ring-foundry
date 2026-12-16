@@ -29,7 +29,7 @@ import {
   generatePendantPatternGeometry,
 } from '../src/pendantGeometry.js';
 import { auditMeshUndercuts } from '../src/meshAnalysis.js';
-import { JEWELRY_FONTS } from '../src/fonts.js';
+import { JEWELRY_FONTS, sanitizeJewelryText, buildDraftedTextGeometry } from '../src/fonts.js';
 
 const exporter = new STLExporter();
 const loader = new STLLoader();
@@ -366,9 +366,9 @@ test('All 9 base pendant shapes x 4 profiles (0 bad directed edges & <=0.5% unde
 });
 
 // ---------------------------------------------------------------------------
-// 6. All 26 Letter Pendants A-Z x 4 Fonts (104 meshes) + Balanced Bail Strategy
+// 6. All 26 Letter Pendants A-Z x Active Fonts + Balanced Bail Strategy
 // ---------------------------------------------------------------------------
-test('All 104 Letter Pendants (A-Z x 4 fonts): outward normals, <=0.5% undercut, balanced bails', () => {
+test(`All ${26 * JEWELRY_FONTS.length} Letter Pendants (A-Z x ${JEWELRY_FONTS.length} fonts): outward normals, <=0.5% undercut, balanced bails`, () => {
   const expectedTwin = new Set(['H', 'K', 'M', 'N', 'U', 'V', 'W', 'X', 'Y']);
   for (const font of JEWELRY_FONTS) {
     for (let code = 65; code <= 90; code++) {
@@ -423,6 +423,43 @@ test('Signet raised lettering (full & split_crown_shank) positive volume & STL r
     inspectMesh(g, { checkDirected: false, checkRoundTrip: true });
     g.dispose();
   }
+});
+
+// ---------------------------------------------------------------------------
+// 8. Font Cleanup & Unsupported Symbol Sanitization (No '?' Fallback)
+// ---------------------------------------------------------------------------
+test('Calligraphic Script removed and unsupported symbols blocked without "?" fallback', () => {
+  assert.ok(
+    !JEWELRY_FONTS.some((f) => f.id === 'script'),
+    'Calligraphic Script font should be removed from JEWELRY_FONTS'
+  );
+  const badSymbols = '@#$%^*()_=[]{}\\|;:<>';
+  assert.equal(sanitizeJewelryText(badSymbols, 'bookman', 30), '', 'All unsupported symbols must strip to empty string');
+  assert.equal(sanitizeJewelryText('A@B#', 'bookman', 3), 'AB', 'Mixed input must preserve valid characters only');
+  assert.equal(
+    buildDraftedTextGeometry({ text: badSymbols, fontId: 'bookman' }),
+    null,
+    'buildDraftedTextGeometry must return null for unsupported symbols instead of rendering "?"'
+  );
+  const plainSignet = generateRingPatternGeometry({
+    ...RING_BASE,
+    profile: 'signet',
+    signetShape: 'oval',
+    signetText: '',
+  });
+  const badSignet = generateRingPatternGeometry({
+    ...RING_BASE,
+    profile: 'signet',
+    signetShape: 'oval',
+    signetText: '@#$',
+  });
+  assert.equal(
+    badSignet.getAttribute('position').count,
+    plainSignet.getAttribute('position').count,
+    'Unsupported signet symbols must not render fallback "?" geometry'
+  );
+  plainSignet.dispose();
+  badSignet.dispose();
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);
