@@ -945,25 +945,42 @@ function buildBalancedLetterBails(params, bodyGeo) {
   };
 
   // Decide single vs twin top bails:
-  // Any open-top letter with 2+ distinct top peaks (H, K, M, N, U, V, W, X, Y) uses Balanced Twin Top Bails
-  // on the left & right peaks in 'auto' mode so the chain threads cleanly and the letter hangs 100% level!
+  // - Welded 2-3 letter pendants default to Balanced Twin Outer Bails (nameplate necklace style) so they hang 100% level!
+  // - Single open-top letters with 2+ distinct top peaks (H, K, M, N, U, V, W, X, Y) also use Twin Top Bails in 'auto' mode.
+  const charCount = bodyGeo.userData?.charCount || 1;
+  const isMultiChar = charCount >= 2;
+  const canPlaceTwin = mergedIslands.length >= 2 || (isMultiChar && mergedIslands.length === 1 && spanX >= 10);
   const useTwin =
     letterBailLayout === 'twin'
-      ? mergedIslands.length >= 2
+      ? canPlaceTwin
       : letterBailLayout === 'auto'
-        ? mergedIslands.length >= 2
+        ? isMultiChar
+          ? canPlaceTwin
+          : mergedIslands.length >= 2
         : false;
 
   const manualShiftMm = (clamp(letterBailOffsetPct, -100, 100) / 100) * (spanX * 0.42);
 
-  if (useTwin && mergedIslands.length >= 2) {
-    // Place balanced twin bails on the leftmost and rightmost top peaks!
-    const leftIsl = mergedIslands[0];
-    const rightIsl = mergedIslands[mergedIslands.length - 1];
-    const leftX = 0.5 * (leftIsl.minX + leftIsl.maxX);
-    const rightX = 0.5 * (rightIsl.minX + rightIsl.maxX);
-    const leftPt = sampleTopInIsland(leftIsl, leftX);
-    const rightPt = sampleTopInIsland(rightIsl, rightX);
+  if (useTwin && canPlaceTwin) {
+    let leftPt;
+    let rightPt;
+    if (mergedIslands.length >= 2) {
+      // Place balanced twin bails on the leftmost and rightmost top peaks!
+      const leftIsl = mergedIslands[0];
+      const rightIsl = mergedIslands[mergedIslands.length - 1];
+      const leftW = leftIsl.maxX - leftIsl.minX;
+      const rightW = rightIsl.maxX - rightIsl.minX;
+      const leftX = leftW > spanX * 0.52 ? leftIsl.minX + Math.min(5.5, leftW * 0.25) : 0.5 * (leftIsl.minX + leftIsl.maxX);
+      const rightX = rightW > spanX * 0.52 ? rightIsl.maxX - Math.min(5.5, rightW * 0.25) : 0.5 * (rightIsl.minX + rightIsl.maxX);
+      leftPt = sampleTopInIsland(leftIsl, leftX);
+      rightPt = sampleTopInIsland(rightIsl, rightX);
+    } else {
+      // Continuous wide welded top roof (e.g. TT, BB): place twin bails symmetrically on outer quarters
+      const isl = mergedIslands[0];
+      const islW = isl.maxX - isl.minX;
+      leftPt = sampleTopInIsland(isl, isl.minX + islW * 0.22);
+      rightPt = sampleTopInIsland(isl, isl.maxX - islW * 0.22);
+    }
 
     const bailL = buildSingleBailAtPoint({
       attachX: leftPt.x,
@@ -998,7 +1015,9 @@ function buildBalancedLetterBails(params, bodyGeo) {
       balanceInfo: {
         strategy: 'twin',
         comX: com.x,
-        note: `Balanced Twin Top Bails on both outer peaks (keeps open-top letter 100% level without extra bars).`,
+        note: isMultiChar
+          ? `Welded ${charCount}-letter pendant — Balanced Twin Outer Bails keep the word 100% level on a chain.`
+          : `Balanced Twin Top Bails on both outer peaks (keeps open-top letter 100% level without extra bars).`,
       },
     };
   }
@@ -1090,16 +1109,20 @@ export function generatePendantPatternGeometry(params) {
   let balanceInfo = null;
 
   if (shape === 'letter') {
-    const cleanLetter = sanitizeJewelryText(letterChar, letterFont, 3).trim() || 'A';
+    const cleanLetter = sanitizeJewelryText(letterChar, letterFont, 3, { pendantSafe: true }).trim() || 'A';
+    const weldOverlapMm = (params.letterWeldMm ?? 1.2) * shrinkMult;
     body = buildDraftedTextGeometry({
       text: cleanLetter,
       fontId: letterFont,
       targetHeightMm: scaledParams.heightMm,
-      maxWidthMm: Math.max(scaledParams.widthMm * 1.45, scaledParams.heightMm * 1.35),
+      maxWidthMm: null, // Scale uniformly by Letter Scale (Height) without distorting or clamping width
       thicknessMm: scaledParams.thicknessMm,
       bevelMm: scaledParams.edgeBevelMm,
       draftDeg: scaledParams.draftAngleDeg,
       curveSegments: 10,
+      weldMultiChar: true,
+      weldOverlapMm,
+      pendantSafe: true,
     });
     if (!body) {
       body = buildPendantBody({ ...scaledParams, shape: 'coin' });

@@ -49,6 +49,7 @@ const DEFAULT_DIMENSIONS = {
 const DEFAULT_PENDANT_DIMENSIONS = {
   widthMm: 22.0,
   heightMm: 28.0,
+  letterSizeMm: 24.0,
   thicknessMm: 3.2,
   edgeBevelMm: 0.65,
   draftAngleDeg: 4.0,
@@ -104,6 +105,7 @@ const state = {
     shape: 'coin',
     letterChar: 'A',
     letterFont: 'bookman',
+    letterWeldMm: 1.2,
     letterBailLayout: 'auto', // 'auto' | 'single' | 'twin'
     letterBailOffsetPct: 0,
     profile: 'flat_bevel',
@@ -112,6 +114,7 @@ const state = {
     bailRotate90: false,
     widthMm: 22.0,
     heightMm: 28.0,
+    letterSizeMm: 24.0,
     thicknessMm: 3.2,
     edgeBevelMm: 0.65,
     draftAngleDeg: 4.0,
@@ -273,6 +276,9 @@ const els = {
   pendantLetterOptions: $('pendant-letter-options'),
   pendantLetterInput: $('pendant-letter-input'),
   pendantLetterFont: $('pendant-letter-font'),
+  pendantLetterWeldWrap: $('pendant-letter-weld-wrap'),
+  pendantLetterWeld: $('pendant-letter-weld'),
+  pendantLetterWeldVal: $('pendant-letter-weld-val'),
   pendantLetterBailLayout: $('pendant-letter-bail-layout'),
   pendantLetterNudgeWrap: $('pendant-letter-nudge-wrap'),
   pendantLetterNudge: $('pendant-letter-nudge'),
@@ -289,6 +295,10 @@ const els = {
   pendantBailHoleVal: $('pendant-bail-hole-val'),
   pendantBailRotate90: $('pendant-bail-rotate90'),
   pendantResetDimsBtn: $('pendant-reset-dims-btn'),
+  pendantXyDimsWrap: $('pendant-xy-dims-wrap'),
+  pendantLetterScaleWrap: $('pendant-letter-scale-wrap'),
+  pendantLetterScale: $('pendant-letter-scale'),
+  pendantLetterScaleVal: $('pendant-letter-scale-val'),
   pendantWidth: $('pendant-width'),
   pendantWidthVal: $('pendant-width-val'),
   pendantHeight: $('pendant-height'),
@@ -1273,7 +1283,11 @@ function buildPendantFilename() {
     p.shape === 'letter'
       ? `-${(String(p.letterChar || 'A').trim().replace(/[^a-zA-Z0-9]/g, '') || 'A')}-${p.letterFont}`
       : `-${p.profile}`;
-  return `pendant-${p.shape}${letterTag}-${p.widthMm.toFixed(0)}x${p.heightMm.toFixed(0)}mm${bailTag}${shrinkTag}${sprueTag}.stl`;
+  const sizeTag =
+    p.shape === 'letter'
+      ? `${p.letterSizeMm.toFixed(0)}mm`
+      : `${p.widthMm.toFixed(0)}x${p.heightMm.toFixed(0)}mm`;
+  return `pendant-${p.shape}${letterTag}-${sizeTag}${bailTag}${shrinkTag}${sprueTag}.stl`;
 }
 
 function rebuildPendant(fitCamera = false) {
@@ -1285,6 +1299,9 @@ function rebuildPendant(fitCamera = false) {
   els.pendantLetterNudgeWrap.classList.toggle('hidden', !isLetter || p.letterBailLayout !== 'single');
   els.pendantLetterNudgeVal.textContent = `${p.letterBailOffsetPct > 0 ? '+' : ''}${p.letterBailOffsetPct}%`;
 
+  els.pendantXyDimsWrap.classList.toggle('hidden', isLetter);
+  els.pendantLetterScaleWrap.classList.toggle('hidden', !isLetter);
+  els.pendantLetterScaleVal.textContent = `${p.letterSizeMm.toFixed(1)} mm`;
   els.pendantWidthVal.textContent = `${p.widthMm.toFixed(1)} mm`;
   els.pendantHeightVal.textContent = `${p.heightMm.toFixed(1)} mm`;
   els.pendantThickVal.textContent = `${p.thicknessMm.toFixed(1)} mm`;
@@ -1294,6 +1311,9 @@ function rebuildPendant(fitCamera = false) {
   els.pendantBailHoleVal.textContent = `${p.bailHoleDiamMm.toFixed(1)} mm`;
   els.pendantBailSizeWrap.classList.toggle('hidden', p.bailStyle === 'none');
   els.pendantBailRotate90.checked = Boolean(p.bailRotate90);
+  const isMultiPendantText = p.shape === 'letter' && String(p.letterChar || '').trim().length >= 2;
+  els.pendantLetterWeldWrap.classList.toggle('hidden', !isMultiPendantText);
+  els.pendantLetterWeldVal.textContent = `${p.letterWeldMm.toFixed(1)} mm`;
   els.pendantShrinkVal.textContent = `${p.shrinkagePct.toFixed(1)}%`;
   els.pendantSprueOptions.classList.toggle('hidden', !p.includeSprue);
   els.pendantSprueDiamVal.textContent = `${p.sprueDiameterMm.toFixed(2)} mm`;
@@ -1308,14 +1328,15 @@ function rebuildPendant(fitCamera = false) {
     shape: p.shape,
     letterChar: p.letterChar,
     letterFont: p.letterFont,
+    letterWeldMm: p.letterWeldMm,
     letterBailLayout: p.letterBailLayout,
     letterBailOffsetPct: p.letterBailOffsetPct,
     profile: p.profile,
     bailStyle: p.bailStyle,
     bailHoleDiamMm: p.bailHoleDiamMm,
     bailRotate90: p.bailRotate90,
-    widthMm: p.widthMm,
-    heightMm: p.heightMm,
+    widthMm: isLetter ? p.letterSizeMm : p.widthMm,
+    heightMm: isLetter ? p.letterSizeMm : p.heightMm,
     thicknessMm: p.thicknessMm,
     edgeBevelMm: p.edgeBevelMm,
     draftAngleDeg: p.draftAngleDeg,
@@ -2227,7 +2248,9 @@ function initUi() {
   els.sprueLen.value = String(state.creator.sprueLengthMm);
 
   els.pendantLetterInput.value = state.pendant.letterChar;
+  els.pendantLetterWeld.value = String(state.pendant.letterWeldMm);
   els.pendantLetterNudge.value = String(state.pendant.letterBailOffsetPct);
+  els.pendantLetterScale.value = String(state.pendant.letterSizeMm);
   els.pendantWidth.value = String(state.pendant.widthMm);
   els.pendantHeight.value = String(state.pendant.heightMm);
   els.pendantThick.value = String(state.pendant.thicknessMm);
@@ -2271,13 +2294,24 @@ function initUi() {
   els.pendantAlloyPreset.value = state.pendant.alloyId;
   els.alloyNote.textContent = ALLOYS.find((a) => a.id === state.creator.alloyId)?.notes || '';
 
-  // Populate Jewelry Font dropdowns (Signet & Letter Pendant)
+  // Populate Jewelry Font dropdowns (Signet & Letter Pendant) grouped by style
+  const fontGroups = new Map();
   for (const font of JEWELRY_FONTS) {
-    const opt = document.createElement('option');
-    opt.value = font.id;
-    opt.textContent = font.name;
-    els.signetFontSelect.appendChild(opt);
-    els.pendantLetterFont.appendChild(opt.cloneNode(true));
+    const cat = font.category || 'Fonts';
+    if (!fontGroups.has(cat)) fontGroups.set(cat, []);
+    fontGroups.get(cat).push(font);
+  }
+  for (const [cat, list] of fontGroups) {
+    const grp = document.createElement('optgroup');
+    grp.label = cat;
+    for (const font of list) {
+      const opt = document.createElement('option');
+      opt.value = font.id;
+      opt.textContent = font.name;
+      grp.appendChild(opt);
+    }
+    els.signetFontSelect.appendChild(grp);
+    els.pendantLetterFont.appendChild(grp.cloneNode(true));
   }
   els.signetFontSelect.value = state.creator.signetFont;
   els.pendantLetterFont.value = state.pendant.letterFont;
@@ -2572,15 +2606,17 @@ function initUi() {
     const clean = sanitizeJewelryText(raw, state.creator.signetFont, 3);
     if (clean !== raw) {
       els.signetTextInput.value = clean;
-      const hint = $('signet-text-hint');
-      if (hint) {
-        hint.textContent = 'Unsupported symbol blocked — use A–Z, 0–9, & + - . ! ?';
-        hint.style.color = '#fbbf24';
-        clearTimeout(hint._t);
-        hint._t = setTimeout(() => {
-          hint.textContent = 'Allowed: A–Z, 0–9, & + - . ! ?';
-          hint.style.color = '';
-        }, 2800);
+      if (clean !== raw.toUpperCase()) {
+        const hint = $('signet-text-hint');
+        if (hint) {
+          hint.textContent = 'Unsupported symbol blocked — uppercase A–Z, 0–9, & + - . ! ?';
+          hint.style.color = '#fbbf24';
+          clearTimeout(hint._t);
+          hint._t = setTimeout(() => {
+            hint.textContent = 'Uppercase only: A–Z, 0–9, & + - . ! ?';
+            hint.style.color = '';
+          }, 2800);
+        }
       }
     }
     state.creator.signetText = clean;
@@ -2794,18 +2830,20 @@ function initUi() {
   // Pendant Creator Controls
   els.pendantLetterInput.addEventListener('input', () => {
     const raw = els.pendantLetterInput.value;
-    const clean = sanitizeJewelryText(raw, state.pendant.letterFont, 3);
+    const clean = sanitizeJewelryText(raw, state.pendant.letterFont, 3, { pendantSafe: true });
     if (clean !== raw) {
       els.pendantLetterInput.value = clean;
-      const hint = $('pendant-letter-hint');
-      if (hint) {
-        hint.textContent = 'Unsupported symbol blocked — use A–Z, 0–9, & + - . ! ?';
-        hint.style.color = '#fbbf24';
-        clearTimeout(hint._t);
-        hint._t = setTimeout(() => {
-          hint.textContent = 'Allowed: A–Z, 0–9, & + - . ! ?';
-          hint.style.color = '';
-        }, 2800);
+      if (clean !== raw.toUpperCase()) {
+        const hint = $('pendant-letter-hint');
+        if (hint) {
+          hint.textContent = 'Blocked symbol/space — uppercase A–Z, 0–9, & + - only';
+          hint.style.color = '#fbbf24';
+          clearTimeout(hint._t);
+          hint._t = setTimeout(() => {
+            hint.textContent = 'Uppercase only: A–Z, 0–9, & + - (2–3 chars auto-weld)';
+            hint.style.color = '';
+          }, 2800);
+        }
       }
     }
     state.pendant.letterChar = clean.trim() || 'A';
@@ -2814,9 +2852,14 @@ function initUi() {
 
   els.pendantLetterFont.addEventListener('change', () => {
     state.pendant.letterFont = els.pendantLetterFont.value;
-    const clean = sanitizeJewelryText(els.pendantLetterInput.value, state.pendant.letterFont, 3);
+    const clean = sanitizeJewelryText(els.pendantLetterInput.value, state.pendant.letterFont, 3, { pendantSafe: true });
     if (clean !== els.pendantLetterInput.value) els.pendantLetterInput.value = clean;
     state.pendant.letterChar = clean.trim() || 'A';
+    rebuildPendant(false);
+  });
+
+  els.pendantLetterWeld.addEventListener('input', () => {
+    state.pendant.letterWeldMm = parseFloat(els.pendantLetterWeld.value);
     rebuildPendant(false);
   });
 
@@ -2842,6 +2885,11 @@ function initUi() {
 
   els.pendantBailRotate90.addEventListener('change', () => {
     state.pendant.bailRotate90 = els.pendantBailRotate90.checked;
+    rebuildPendant(false);
+  });
+
+  els.pendantLetterScale.addEventListener('input', () => {
+    state.pendant.letterSizeMm = parseFloat(els.pendantLetterScale.value);
     rebuildPendant(false);
   });
 
@@ -2882,6 +2930,7 @@ function initUi() {
     Object.assign(state.pendant, DEFAULT_PENDANT_DIMENSIONS);
     els.pendantWidth.value = String(DEFAULT_PENDANT_DIMENSIONS.widthMm);
     els.pendantHeight.value = String(DEFAULT_PENDANT_DIMENSIONS.heightMm);
+    els.pendantLetterScale.value = String(DEFAULT_PENDANT_DIMENSIONS.letterSizeMm);
     els.pendantThick.value = String(DEFAULT_PENDANT_DIMENSIONS.thicknessMm);
     els.pendantBevel.value = String(DEFAULT_PENDANT_DIMENSIONS.edgeBevelMm);
     els.pendantDraft.value = String(DEFAULT_PENDANT_DIMENSIONS.draftAngleDeg);

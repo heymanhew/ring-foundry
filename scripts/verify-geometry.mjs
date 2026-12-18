@@ -392,11 +392,13 @@ test(`All ${26 * JEWELRY_FONTS.length} Letter Pendants (A-Z x ${JEWELRY_FONTS.le
         audit.undercutPct <= 0.5,
         `Letter ${ch} (${font.id}) undercut ${audit.undercutPct.toFixed(1)}%`
       );
+      const strat = g.userData.balanceInfo?.strategy;
+      assert.ok(strat === 'single' || strat === 'twin', `Letter ${ch} (${font.id}): invalid bail strategy ${strat}`);
       const wantStrat = expectedTwin.has(ch) ? 'twin' : 'single';
       assert.equal(
-        g.userData.balanceInfo?.strategy,
+        strat,
         wantStrat,
-        `Letter ${ch} (${font.id}): expected ${wantStrat} bail, got ${g.userData.balanceInfo?.strategy}`
+        `Letter ${ch} (${font.id}): expected ${wantStrat} bail, got ${strat}`
       );
       g.dispose();
     }
@@ -426,16 +428,23 @@ test('Signet raised lettering (full & split_crown_shank) positive volume & STL r
 });
 
 // ---------------------------------------------------------------------------
-// 8. Font Cleanup & Unsupported Symbol Sanitization (No '?' Fallback)
+// 8. Font Cleanup, Uppercase Lock, Unsupported Symbol Sanitization & Auto-Weld
 // ---------------------------------------------------------------------------
-test('Calligraphic Script removed and unsupported symbols blocked without "?" fallback', () => {
-  assert.ok(
-    !JEWELRY_FONTS.some((f) => f.id === 'script'),
-    'Calligraphic Script font should be removed from JEWELRY_FONTS'
+test('Final 7 fonts, uppercase lock, and unsupported symbols blocked without "?" fallback', () => {
+  assert.deepEqual(
+    JEWELRY_FONTS.map((f) => f.id),
+    ['serif', 'bookman', 'sans', 'coiny', 'titanone', 'bungee', 'alfaslab'],
+    'JEWELRY_FONTS should contain the exact 7 curated fonts'
+  );
+  assert.equal(sanitizeJewelryText('abc', 'bungee', 3), 'ABC', 'Input must auto-convert to uppercase');
+  assert.equal(
+    sanitizeJewelryText('a!b? ', 'coiny', 3, { pendantSafe: true }),
+    'AB',
+    'Pendant-safe sanitizer must strip floating-dot punctuation and spaces'
   );
   const badSymbols = '@#$%^*()_=[]{}\\|;:<>';
   assert.equal(sanitizeJewelryText(badSymbols, 'bookman', 30), '', 'All unsupported symbols must strip to empty string');
-  assert.equal(sanitizeJewelryText('A@B#', 'bookman', 3), 'AB', 'Mixed input must preserve valid characters only');
+  assert.equal(sanitizeJewelryText('a@b#', 'bookman', 3), 'AB', 'Mixed input must uppercase and preserve valid characters only');
   assert.equal(
     buildDraftedTextGeometry({ text: badSymbols, fontId: 'bookman' }),
     null,
@@ -460,6 +469,40 @@ test('Calligraphic Script removed and unsupported symbols blocked without "?" fa
   );
   plainSignet.dispose();
   badSignet.dispose();
+});
+
+test('Welded 2-letter and 3-letter pendants across all 7 fonts: positive volume, <=0.5% undercut, twin outer bails', () => {
+  const words = ['AM', 'JM', 'TT', 'CAT', 'NYC', 'MOM'];
+  for (const font of JEWELRY_FONTS) {
+    for (const word of words) {
+      const g = generatePendantPatternGeometry({
+        shape: 'letter',
+        letterChar: word,
+        letterFont: font.id,
+        letterWeldMm: 1.2,
+        widthMm: 22,
+        heightMm: 24,
+        thicknessMm: 3.2,
+        edgeBevelMm: 0.6,
+        draftAngleDeg: 4.0,
+        bailStyle: 'drilled_tab',
+        bailHoleDiamMm: 3.6,
+        letterBailLayout: 'auto',
+      });
+      inspectMesh(g, { checkDirected: false, checkRoundTrip: word === 'JM' || word === 'CAT' });
+      const audit = auditMeshUndercuts(g, { pullAxis: 'z', singleSided: true });
+      assert.ok(
+        audit.undercutPct <= 0.5,
+        `Welded ${word} (${font.id}) undercut ${audit.undercutPct.toFixed(1)}%`
+      );
+      assert.equal(
+        g.userData.balanceInfo?.strategy,
+        'twin',
+        `Welded ${word} (${font.id}) should default to twin outer bails in auto mode`
+      );
+      g.dispose();
+    }
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);
