@@ -71,9 +71,12 @@ function mergeNonIndexed(geos) {
   let totalVerts = 0;
   for (const g of expanded) totalVerts += g.getAttribute('position').count;
   const positions = new Float32Array(totalVerts * 3);
+  const partRanges = [];
   let off = 0;
   for (const g of expanded) {
-    const arr = g.getAttribute('position').array;
+    const posAttr = g.getAttribute('position');
+    const arr = posAttr.array;
+    partRanges.push({ startTri: off / 9, triCount: posAttr.count / 3 });
     positions.set(arr, off);
     off += arr.length;
   }
@@ -82,6 +85,7 @@ function mergeNonIndexed(geos) {
   }
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.userData.partRanges = partRanges;
   return merged;
 }
 

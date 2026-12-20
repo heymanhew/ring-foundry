@@ -37,6 +37,7 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.stl': 'application/octet-stream',
+  '.wasm': 'application/wasm',
 };
 
 function streamFileSafe(filePath, res, headers) {

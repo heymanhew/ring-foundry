@@ -28,8 +28,9 @@ import {
   PENDANT_PROFILES,
   generatePendantPatternGeometry,
 } from '../src/pendantGeometry.js';
-import { auditMeshUndercuts } from '../src/meshAnalysis.js';
+import { auditMeshUndercuts, exportGeometryToBinaryStl, parseStlArrayBuffer } from '../src/meshAnalysis.js';
 import { JEWELRY_FONTS, sanitizeJewelryText, buildDraftedTextGeometry } from '../src/fonts.js';
+import { booleanUnionGeometry } from '../src/manifoldUnion.js';
 
 const exporter = new STLExporter();
 const loader = new STLLoader();
@@ -504,6 +505,166 @@ test('Welded 2-letter and 3-letter pendants across all 7 fonts: positive volume,
     }
   }
 });
+
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  PASS  ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  FAIL  ${name}\n        ${err.message}`);
+  }
+}
+
+function countStlShellsAndDefects(geo) {
+  const stl = exportGeometryToBinaryStl(geo);
+  const g = parseStlArrayBuffer(stl);
+  const pos = g.getAttribute('position');
+  const triCount = pos.count / 3;
+  const edgeCounts = new Map();
+  const adj = new Map();
+  const keyV = (i) =>
+    `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+
+  for (let t = 0; t < triCount; t++) {
+    const k0 = keyV(t * 3);
+    const k1 = keyV(t * 3 + 1);
+    const k2 = keyV(t * 3 + 2);
+    for (const [u, v] of [
+      [k0, k1],
+      [k1, k2],
+      [k2, k0],
+    ]) {
+      const dk = `${u}->${v}`;
+      edgeCounts.set(dk, (edgeCounts.get(dk) || 0) + 1);
+      if (!adj.has(u)) adj.set(u, new Set());
+      if (!adj.has(v)) adj.set(v, new Set());
+      adj.get(u).add(v);
+      adj.get(v).add(u);
+    }
+  }
+
+  let openEdges = 0;
+  let dupEdges = 0;
+  for (const [dk, c] of edgeCounts.entries()) {
+    if (c > 1) dupEdges++;
+    const [u, v] = dk.split('->');
+    if (!edgeCounts.get(`${v}->${u}`)) openEdges++;
+  }
+
+  const visited = new Set();
+  let shells = 0;
+  for (const v of adj.keys()) {
+    if (visited.has(v)) continue;
+    shells++;
+    const q = [v];
+    visited.add(v);
+    while (q.length) {
+      const cur = q.pop();
+      for (const n of adj.get(cur)) {
+        if (!visited.has(n)) {
+          visited.add(n);
+          q.push(n);
+        }
+      }
+    }
+  }
+  g.dispose();
+  return { triCount, shells, openEdges, dupEdges };
+}
+
+// ---------------------------------------------------------------------------
+// 9. Manifold-3D Boolean Union (Single Watertight Shell, 0 Intersections/Defects)
+// ---------------------------------------------------------------------------
+await testAsync(
+  'Manifold-3D boolean union fuses rings, Y-branch+vents, pendants & welded letters cleanly (0 open/dup edges)',
+  async () => {
+    const cases = [
+      {
+        label: 'knife + cylinder sprue',
+        expectedShells: 1,
+        geo: generateRingPatternGeometry({
+          ...RING_BASE,
+          profile: 'knife',
+          orientation: 'upright',
+          includeSprue: true,
+          sprueStyle: 'cylinder',
+        }),
+      },
+      {
+        label: 'comfort + ybranch + vents',
+        expectedShells: 1,
+        geo: generateRingPatternGeometry({
+          ...RING_BASE,
+          profile: 'comfort',
+          includeSprue: true,
+          sprueStyle: 'ybranch',
+          includeVents: true,
+        }),
+      },
+      {
+        label: 'split_pair + cylinder sprues',
+        expectedShells: 2,
+        geo: generateRingPatternGeometry({
+          ...RING_BASE,
+          profile: 'knife',
+          patternMode: 'split_pair',
+          includeSprue: true,
+          sprueStyle: 'cylinder',
+        }),
+      },
+      {
+        label: 'coin pendant + drilled bail + cylinder sprue',
+        expectedShells: 1,
+        geo: generatePendantPatternGeometry({
+          shape: 'coin',
+          profile: 'flat_bevel',
+          widthMm: 22,
+          heightMm: 24,
+          thicknessMm: 3.2,
+          edgeBevelMm: 0.65,
+          draftAngleDeg: 4.0,
+          bailStyle: 'drilled_tab',
+          bailHoleDiamMm: 3.6,
+          includeSprue: true,
+          sprueStyle: 'cylinder',
+        }),
+      },
+      {
+        label: 'welded JM pendant + twin bails + cylinder sprue',
+        expectedShells: 1,
+        geo: generatePendantPatternGeometry({
+          shape: 'letter',
+          letterChar: 'JM',
+          letterFont: 'bungee',
+          widthMm: 20,
+          heightMm: 24,
+          thicknessMm: 3.2,
+          edgeBevelMm: 0.65,
+          draftAngleDeg: 4.0,
+          bailStyle: 'drilled_tab',
+          bailHoleDiamMm: 3.6,
+          letterBailLayout: 'auto',
+          includeSprue: true,
+          sprueStyle: 'cylinder',
+        }),
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await booleanUnionGeometry(c.geo);
+      assert.equal(res.fused, true, `${c.label}: expected fused=true (reason: ${res.reason})`);
+      assert.equal(res.partial, false, `${c.label}: expected full union without fallback parts`);
+      const st = countStlShellsAndDefects(res.geometry);
+      assert.equal(st.shells, c.expectedShells, `${c.label}: expected ${c.expectedShells} shell(s), got ${st.shells}`);
+      assert.equal(st.openEdges, 0, `${c.label}: expected 0 open edges, got ${st.openEdges}`);
+      assert.equal(st.dupEdges, 0, `${c.label}: expected 0 duplicate directed edges, got ${st.dupEdges}`);
+      res.geometry.dispose();
+      c.geo.dispose();
+    }
+  }
+);
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);
 if (failed > 0) process.exit(1);
