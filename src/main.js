@@ -2223,9 +2223,153 @@ function exportActiveStl(bypassSprueAlert = false) {
 }
 
 // ---------------------------------------------------------------------------
+// Mobile Touch-Safe Sliders (Scroll-Intent Lock + Fine-Nudge - / + Steppers)
+// ---------------------------------------------------------------------------
+function initMobileRangeGuards() {
+  const touchState = new WeakMap();
+
+  const nudgeSlider = (slider, dir) => {
+    if (slider.disabled) return;
+    const stepAttr = slider.step && slider.step !== 'any' ? slider.step : '1';
+    const step = parseFloat(stepAttr) || 1;
+    const min = slider.min !== '' ? parseFloat(slider.min) : -Infinity;
+    const max = slider.max !== '' ? parseFloat(slider.max) : Infinity;
+    const current = parseFloat(slider.value);
+    if (!Number.isFinite(current)) return;
+
+    const decimals = (stepAttr.split('.')[1] || '').length;
+    const next = Math.min(max, Math.max(min, current + dir * step));
+    const formatted = decimals > 0 ? Number(next.toFixed(decimals)) : Math.round(next);
+
+    if (formatted !== current) {
+      touchState.delete(slider);
+      slider.value = String(formatted);
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+
+  // Wrap every range slider with compact mobile-only - / + fine-nudge buttons
+  document.querySelectorAll('input[type="range"]').forEach((slider) => {
+    if (slider.parentElement?.classList.contains('range-touch-wrap')) return;
+    const labelEl = slider.id ? document.querySelector(`label[for="${CSS.escape(slider.id)}"]`) : null;
+    const labelText = labelEl ? labelEl.textContent.trim() : 'value';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'range-touch-wrap';
+
+    const decBtn = document.createElement('button');
+    decBtn.type = 'button';
+    decBtn.className = 'range-step-btn';
+    decBtn.textContent = '−';
+    decBtn.setAttribute('aria-label', `Decrease ${labelText}`);
+    decBtn.addEventListener('click', () => nudgeSlider(slider, -1));
+
+    const incBtn = document.createElement('button');
+    incBtn.type = 'button';
+    incBtn.className = 'range-step-btn';
+    incBtn.textContent = '+';
+    incBtn.setAttribute('aria-label', `Increase ${labelText}`);
+    incBtn.addEventListener('click', () => nudgeSlider(slider, 1));
+
+    slider.parentNode.insertBefore(wrap, slider);
+    wrap.appendChild(decBtn);
+    wrap.appendChild(slider);
+    wrap.appendChild(incBtn);
+  });
+
+  // Scroll-intent lock: even if a touch lands directly on the slider thumb,
+  // suppress accidental value jumps during vertical scrolling or stray brushes.
+  const isRange = (el) => el instanceof HTMLInputElement && el.type === 'range';
+
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!isRange(e.target) || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      touchState.set(e.target, {
+        startX: t.clientX,
+        startY: t.clientY,
+        startVal: e.target.value,
+        mode: 'pending',
+        active: true,
+      });
+    },
+    { capture: true, passive: true }
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!isRange(e.target) || e.touches.length !== 1) return;
+      const st = touchState.get(e.target);
+      if (!st || !st.active || st.mode !== 'pending') return;
+      const t = e.touches[0];
+      const dx = Math.abs(t.clientX - st.startX);
+      const dy = Math.abs(t.clientY - st.startY);
+
+      if (dy >= 6 && dy >= dx * 1.1) {
+        st.mode = 'scrolling';
+        e.target.value = st.startVal;
+      } else if (dx >= 7 && dx > dy * 1.25) {
+        st.mode = 'sliding';
+      }
+    },
+    { capture: true, passive: true }
+  );
+
+  document.addEventListener(
+    'input',
+    (e) => {
+      if (!isRange(e.target)) return;
+      const st = touchState.get(e.target);
+      if (st && st.active && st.mode !== 'sliding') {
+        e.target.value = st.startVal;
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true }
+  );
+
+  document.addEventListener(
+    'change',
+    (e) => {
+      if (!isRange(e.target)) return;
+      const st = touchState.get(e.target);
+      if (st && st.mode !== 'sliding') {
+        e.target.value = st.startVal;
+        e.stopImmediatePropagation();
+      }
+    },
+    { capture: true }
+  );
+
+  const endTouch = (e) => {
+    if (!isRange(e.target)) return;
+    const slider = e.target;
+    const st = touchState.get(slider);
+    if (!st) return;
+    if (st.mode !== 'sliding') {
+      slider.value = st.startVal;
+    }
+    st.active = false;
+    setTimeout(() => {
+      if (touchState.get(slider) === st) {
+        touchState.delete(slider);
+      }
+    }, 80);
+  };
+
+  document.addEventListener('touchend', endTouch, { capture: true, passive: true });
+  document.addEventListener('touchcancel', endTouch, { capture: true, passive: true });
+}
+
+// ---------------------------------------------------------------------------
 // UI Initialization & Event Binding
 // ---------------------------------------------------------------------------
 function initUi() {
+  initMobileRangeGuards();
+
   // Sync all DOM inputs from fresh JS state on boot (prevents browser F5 refresh from leaving stale checked boxes)
   els.customDiamToggle.checked = state.creator.useCustomDiameter;
   els.usSizeSlider.value = String(state.creator.usSize);
