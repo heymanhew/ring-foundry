@@ -35,6 +35,14 @@ import {
   triggerBinaryDownload,
 } from './meshAnalysis.js';
 import { createDraftAnalysisMaterial } from './draftMaterial.js';
+import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
+import {
+  configureManifoldWasm,
+  getManifoldModule,
+  booleanUnionGeometry,
+} from './manifoldUnion.js';
+
+configureManifoldWasm(manifoldWasmUrl);
 
 const DEFAULT_DIMENSIONS = {
   bandWidthMm: 5.5,
@@ -2040,7 +2048,25 @@ function closeNoSprueModal() {
   els.noSprueModal.classList.add('hidden');
 }
 
-function exportActiveStl(bypassSprueAlert = false) {
+let isExportingStl = false;
+
+async function buildFusedStlBuffer(geometry, { scale = 1.0, headerText } = {}) {
+  const unionRes = await booleanUnionGeometry(geometry, { scale });
+  try {
+    const exportScale = unionRes.fused ? 1.0 : scale;
+    return exportGeometryToBinaryStl(unionRes.geometry, {
+      scale: exportScale,
+      headerText,
+    });
+  } finally {
+    if (unionRes.fused && unionRes.geometry && unionRes.geometry !== geometry) {
+      unionRes.geometry.dispose();
+    }
+  }
+}
+
+async function exportActiveStl(bypassSprueAlert = false) {
+  if (isExportingStl) return;
   const { geometry, scale } = getActiveGeometryAndScale();
   if (!geometry) return;
 
@@ -2049,66 +2075,71 @@ function exportActiveStl(bypassSprueAlert = false) {
     return;
   }
 
-  if (state.mode === 'creator') {
-    const filename = buildExportFilename();
-    const buf = exportGeometryToBinaryStl(geometry, {
-      scale: 1.0,
-      headerText: `Ring Foundry Studio | ${filename}`,
-    });
-    triggerBinaryDownload(buf, filename);
-  } else if (state.mode === 'pendant') {
-    const filename = buildPendantFilename();
-    const buf = exportGeometryToBinaryStl(geometry, {
-      scale: 1.0,
-      headerText: `Ring Foundry Studio | ${filename}`,
-    });
-    triggerBinaryDownload(buf, filename);
-  } else {
-    const f = getActiveViewerFile();
-    const baseName = (f?.name || 'model.stl').replace(/\.stl$/i, '');
-    let modTag = '';
-    if (state.viewer.scaleMode === 'percent') {
-      if (Math.abs(scale - 1) > 0.0005) modTag += `-scale${(scale * 100).toFixed(1)}pct`;
-    } else {
-      const d = state.viewer.deform;
-      if (d.sizeTouched) modTag += `-US${d.targetUsSize}`;
-      if (d.shrinkPct > 0) modTag += `-shrink${d.shrinkPct.toFixed(1)}pct`;
-      if (d.widthScalePct !== 100) modTag += `-w${d.widthScalePct}pct`;
-      if (Math.abs(d.wallDeltaMm) > 0.01) modTag += `-wall${d.wallDeltaMm > 0 ? '+' : ''}${d.wallDeltaMm.toFixed(2)}`;
-      if (d.bottomTaperPct > 0) modTag += `-taper${d.bottomTaperPct}pct`;
-      if (d.draftDeg > 0) modTag += `-draft${d.draftDeg}deg`;
-    }
-    const sprueTag = state.viewer.includeSprue
-      ? `-sprue-${state.viewer.sprueStyle}${state.viewer.includeVents ? '-vents' : ''}`
-      : '';
-    const filename = `${baseName}${modTag}${sprueTag}.stl`;
-
-    if (state.viewer.includeSprue && viewerSprueGeometry) {
-      const scaledClone = geometry.clone();
-      scaledClone.scale(scale, scale, scale);
-      const combined = mergeGeometries([scaledClone, viewerSprueGeometry]);
-      if (state.viewer.standOnSprueBase) {
-        combined.applyQuaternion(getSprueBaseQuaternion(state.viewer.sprueSide));
-      }
-      combined.computeBoundingBox();
-      const cx = 0.5 * (combined.boundingBox.min.x + combined.boundingBox.max.x);
-      const cy = 0.5 * (combined.boundingBox.min.y + combined.boundingBox.max.y);
-      combined.translate(-cx, -cy, -combined.boundingBox.min.z);
-
-      const buf = exportGeometryToBinaryStl(combined, {
+  isExportingStl = true;
+  try {
+    if (state.mode === 'creator') {
+      const filename = buildExportFilename();
+      const buf = await buildFusedStlBuffer(geometry, {
         scale: 1.0,
         headerText: `Ring Foundry Studio | ${filename}`,
       });
-      scaledClone.dispose();
-      combined.dispose();
       triggerBinaryDownload(buf, filename);
-    } else {
-      const buf = exportGeometryToBinaryStl(geometry, {
-        scale,
+    } else if (state.mode === 'pendant') {
+      const filename = buildPendantFilename();
+      const buf = await buildFusedStlBuffer(geometry, {
+        scale: 1.0,
         headerText: `Ring Foundry Studio | ${filename}`,
       });
       triggerBinaryDownload(buf, filename);
+    } else {
+      const f = getActiveViewerFile();
+      const baseName = (f?.name || 'model.stl').replace(/\.stl$/i, '');
+      let modTag = '';
+      if (state.viewer.scaleMode === 'percent') {
+        if (Math.abs(scale - 1) > 0.0005) modTag += `-scale${(scale * 100).toFixed(1)}pct`;
+      } else {
+        const d = state.viewer.deform;
+        if (d.sizeTouched) modTag += `-US${d.targetUsSize}`;
+        if (d.shrinkPct > 0) modTag += `-shrink${d.shrinkPct.toFixed(1)}pct`;
+        if (d.widthScalePct !== 100) modTag += `-w${d.widthScalePct}pct`;
+        if (Math.abs(d.wallDeltaMm) > 0.01) modTag += `-wall${d.wallDeltaMm > 0 ? '+' : ''}${d.wallDeltaMm.toFixed(2)}`;
+        if (d.bottomTaperPct > 0) modTag += `-taper${d.bottomTaperPct}pct`;
+        if (d.draftDeg > 0) modTag += `-draft${d.draftDeg}deg`;
+      }
+      const sprueTag = state.viewer.includeSprue
+        ? `-sprue-${state.viewer.sprueStyle}${state.viewer.includeVents ? '-vents' : ''}`
+        : '';
+      const filename = `${baseName}${modTag}${sprueTag}.stl`;
+
+      if (state.viewer.includeSprue && viewerSprueGeometry) {
+        const scaledClone = geometry.clone();
+        scaledClone.scale(scale, scale, scale);
+        const combined = mergeGeometries([scaledClone, viewerSprueGeometry]);
+        if (state.viewer.standOnSprueBase) {
+          combined.applyQuaternion(getSprueBaseQuaternion(state.viewer.sprueSide));
+        }
+        combined.computeBoundingBox();
+        const cx = 0.5 * (combined.boundingBox.min.x + combined.boundingBox.max.x);
+        const cy = 0.5 * (combined.boundingBox.min.y + combined.boundingBox.max.y);
+        combined.translate(-cx, -cy, -combined.boundingBox.min.z);
+
+        const buf = await buildFusedStlBuffer(combined, {
+          scale: 1.0,
+          headerText: `Ring Foundry Studio | ${filename}`,
+        });
+        scaledClone.dispose();
+        combined.dispose();
+        triggerBinaryDownload(buf, filename);
+      } else {
+        const buf = await buildFusedStlBuffer(geometry, {
+          scale,
+          headerText: `Ring Foundry Studio | ${filename}`,
+        });
+        triggerBinaryDownload(buf, filename);
+      }
     }
+  } finally {
+    isExportingStl = false;
   }
 }
 
@@ -2612,21 +2643,21 @@ function initUi() {
     }
   });
 
-  const sendCurrentPatternToViewer = () => {
+  const sendCurrentPatternToViewer = async () => {
     if (!creatorGeometry) return;
     const filename = buildExportFilename();
-    const buf = exportGeometryToBinaryStl(creatorGeometry, { scale: 1.0 });
+    const buf = await buildFusedStlBuffer(creatorGeometry, { scale: 1.0 });
     addStlBuffer(filename, buf, buf.byteLength);
     setMode('viewer');
   };
   els.sendToViewerBtn.addEventListener('click', sendCurrentPatternToViewer);
   els.loadPatternIntoViewer.addEventListener('click', sendCurrentPatternToViewer);
 
-  els.pendantToViewerBtn.addEventListener('click', () => {
+  els.pendantToViewerBtn.addEventListener('click', async () => {
     if (!pendantGeometry) rebuildPendant(false);
     if (!pendantGeometry) return;
     const filename = buildPendantFilename();
-    const buf = exportGeometryToBinaryStl(pendantGeometry, { scale: 1.0 });
+    const buf = await buildFusedStlBuffer(pendantGeometry, { scale: 1.0 });
     addStlBuffer(filename, buf, buf.byteLength);
     setMode('viewer');
   });
@@ -3118,3 +3149,5 @@ resizeViewport();
 rebuildCreatorRing(true);
 animate();
 checkPreloadedFiles();
+// Pre-warm Manifold-3D WASM kernel in background so Export STL is instantaneous
+setTimeout(() => getManifoldModule().catch(() => {}), 800);

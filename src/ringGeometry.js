@@ -849,16 +849,32 @@ export function mergeGeometries(geos) {
     const iCount = idx ? idx.count : vCount;
     totalVerts += vCount;
     totalIndices += iCount;
-    return { pos, idx, vCount, iCount };
+    return { pos, idx, vCount, iCount, partRanges: g.userData?.partRanges };
   });
 
   const mergedPos = new Float32Array(totalVerts * 3);
   const mergedIdx = new Uint32Array(totalIndices);
+  const partRanges = [];
 
   let vOffset = 0;
   let iOffset = 0;
 
   for (const item of prepared) {
+    const startTri = iOffset / 3;
+    const triCount = item.iCount / 3;
+    if (Array.isArray(item.partRanges) && item.partRanges.length > 0) {
+      const subTotal = item.partRanges.reduce((s, r) => s + r.triCount, 0);
+      if (subTotal === triCount) {
+        for (const r of item.partRanges) {
+          partRanges.push({ startTri: startTri + r.startTri, triCount: r.triCount });
+        }
+      } else {
+        partRanges.push({ startTri, triCount });
+      }
+    } else {
+      partRanges.push({ startTri, triCount });
+    }
+
     mergedPos.set(item.pos.array, vOffset * 3);
     if (item.idx) {
       const arr = item.idx.array;
@@ -877,6 +893,7 @@ export function mergeGeometries(geos) {
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
   out.setIndex(new THREE.BufferAttribute(mergedIdx, 1));
+  out.userData.partRanges = partRanges;
   out.computeVertexNormals();
   return out;
 }
