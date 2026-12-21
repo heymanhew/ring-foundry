@@ -288,9 +288,14 @@
 
                 <div class="control-row mt-8">
                   <label for="sprue-diam">Sprue Neck Ø</label>
-                  <span id="sprue-diam-val" class="mono">2.00 mm</span>
+                  <label class="inline-toggle" title="Automatically scale sprue to ~78% of bottom shank width">
+                    <input id="sprue-auto-diam" type="checkbox" checked />
+                    <span>Auto</span>
+                  </label>
+                  <span id="sprue-diam-val" class="mono">4.25 mm (77%)</span>
                 </div>
-                <input id="sprue-diam" type="range" min="1.5" max="6.0" step="0.25" value="2.0" />
+                <input id="sprue-diam" type="range" min="1.5" max="11.0" step="0.25" value="4.25" />
+                <p class="hint-text">Auto targets 75–80% of bottom shank width (accounting for bottom taper).</p>
 
                 <div class="control-row mt-8">
                   <label for="sprue-len">Sprue Length</label>

@@ -29,6 +29,24 @@ export function shrinkageScaleFactor(shrinkagePct = 0) {
 }
 
 /**
+ * Computes the ring's actual band width at the bottom (6 o'clock) shank where the sprue attaches,
+ * accounting for Bottom Shank Taper (matches buildSingleRingGeometry).
+ */
+export function computeBottomShankWidthMm(bandWidthMm = 5.5, bottomTaperPct = 0) {
+  const taperFrac = clamp((Number(bottomTaperPct) || 0) / 100, 0, 0.6);
+  return Math.max(1.8, (Number(bandWidthMm) || 5.5) * (1 - taperFrac));
+}
+
+/**
+ * Recommended jeweler pouring-sprue neck diameter: ~78% of bottom shank width
+ * (middle of the 75-80% casting sweet spot), snapped to 0.25 mm steps within [1.5, 11.0] mm.
+ */
+export function computeAutoRingSprueDiameterMm(bandWidthMm = 5.5, bottomTaperPct = 0) {
+  const bottomW = computeBottomShankWidthMm(bandWidthMm, bottomTaperPct);
+  return clamp(Math.round(bottomW * 0.78 * 4) / 4, 1.5, 11.0);
+}
+
+/**
  * Computes exact solid mesh volume in cm³ via signed tetrahedron summation.
  */
 export function computeGeometryVolumeCm3(geo) {
@@ -923,7 +941,7 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
     bandWidthMm = 5.5,
     bottomTaperPct = 0,
     sprueStyle = 'cylinder',
-    sprueDiameterMm = 2.0,
+    sprueDiameterMm = computeAutoRingSprueDiameterMm(bandWidthMm, bottomTaperPct),
     sprueLengthMm = 14.0,
     patternMode = 'full',
   } = params;
@@ -933,7 +951,7 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
   const zMid = halfOnly ? 0 : 0.5 * (ringGeo.boundingBox.min.z + ringGeo.boundingBox.max.z);
   const bottomWall = profile === 'tapered' ? wallThicknessMm * 0.94 : wallThicknessMm;
   const rBottom = innerDiameterMm / 2 + bottomWall;
-  const bottomShankWidth = Math.max(1.8, bandWidthMm * (1 - clamp(bottomTaperPct / 100, 0, 0.6)));
+  const bottomShankWidth = computeBottomShankWidthMm(bandWidthMm, bottomTaperPct);
 
   return buildStyledSprue({
     style: sprueStyle,
@@ -1272,15 +1290,17 @@ export function generateRingPatternGeometry(params) {
       if (includeSprue) {
         const bottomWall = scaledParams.profile === 'tapered' ? scaledParams.wallThicknessMm * 0.94 : scaledParams.wallThicknessMm;
         const rBottom = scaledParams.innerDiameterMm / 2 + bottomWall;
-        const bottomShankWidth = Math.max(
-          1.8,
-          scaledParams.bandWidthMm * (1 - clamp((scaledParams.bottomTaperPct || 0) / 100, 0, 0.6))
+        const bottomShankWidth = computeBottomShankWidthMm(
+          scaledParams.bandWidthMm,
+          scaledParams.bottomTaperPct || 0
         );
         const commonSprueOpts = {
           style: scaledParams.sprueStyle || 'cylinder',
           contactPoint: new THREE.Vector3(0, -rBottom, 0),
           outDir: new THREE.Vector3(0, -1, 0),
-          sprueDiameterMm: scaledParams.sprueDiameterMm || 2.0,
+          sprueDiameterMm:
+            scaledParams.sprueDiameterMm ||
+            computeAutoRingSprueDiameterMm(params.bandWidthMm ?? 5.5, params.bottomTaperPct || 0),
           sprueLengthMm: scaledParams.sprueLengthMm || 14.0,
           embedMm: Math.min(1.1, bottomWall * 0.56),
           ringOuterRadiusMm: rBottom,

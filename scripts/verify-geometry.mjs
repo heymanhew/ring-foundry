@@ -22,6 +22,8 @@ import {
 import {
   generateRingPatternGeometry,
   shrinkageScaleFactor,
+  computeBottomShankWidthMm,
+  computeAutoRingSprueDiameterMm,
 } from '../src/ringGeometry.js';
 import {
   PENDANT_SHAPES,
@@ -665,6 +667,31 @@ await testAsync(
     }
   }
 );
+
+test('Auto proportional ring sprue sizing targets 75-80% of tapered bottom shank width', () => {
+  const samples = [
+    { w: 5.5, taper: 0 },
+    { w: 5.5, taper: 35 },
+    { w: 2.5, taper: 0 },
+    { w: 8.0, taper: 0 },
+    { w: 10.0, taper: 40 },
+    { w: 14.0, taper: 0 },
+  ];
+  for (const s of samples) {
+    const bottomW = computeBottomShankWidthMm(s.w, s.taper);
+    const sprueD = computeAutoRingSprueDiameterMm(s.w, s.taper);
+    const pct = (sprueD / bottomW) * 100;
+    assert.ok(
+      pct >= 74 && pct <= 82,
+      `Band ${s.w}mm / ${s.taper}% taper -> bottom ${bottomW.toFixed(2)}mm, sprue ${sprueD}mm (${pct.toFixed(1)}%) out of 75-80% target`
+    );
+  }
+  // Tapered bottom shank must produce a strictly narrower auto sprue than untapered
+  assert.ok(
+    computeAutoRingSprueDiameterMm(6.0, 35) < computeAutoRingSprueDiameterMm(6.0, 0),
+    'Bottom shank taper must proportionally reduce auto sprue diameter'
+  );
+});
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);
 if (failed > 0) process.exit(1);
