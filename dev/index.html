@@ -8,8 +8,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Ring Foundry Studio [DEV] — Sand-Casting Pattern Creator &amp; STL Viewer</title>
-    <script type="module" crossorigin src="./assets/index-CgwI8cEH.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CeppwHFd.css">
+    <script type="module" crossorigin src="./assets/index-B_oeKnFa.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-ohXBpYaa.css">
   </head>
   <body>
     <div id="app">
@@ -17,8 +17,11 @@
       <header class="topbar">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">◎</div>
-          <div>
-            <h1>Ring Foundry Studio</h1>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1>Ring Foundry Studio</h1>
+              <span id="app-version-badge" class="version-badge is-dev" title="Ring Foundry Studio version">v2.2.0-dev</span>
+            </div>
             <p class="brand-sub">Sand-Casting Pattern Creator &amp; STL Inspector</p>
           </div>
         </div>
@@ -57,7 +60,7 @@
       <!-- Developer Mode Preview Banner -->
       <div id="dev-mode-banner" class="dev-banner" role="status">
         <span class="dev-banner-text">
-          <strong>Developer Mode:</strong> Experimental preview — some features still have bugs with sprue placement and overall printability.
+          <strong>Developer Mode <span id="dev-banner-version" class="dev-banner-ver"></span>:</strong> Experimental preview — some features still have bugs with sprue placement and overall printability.
         </span>
         <div class="dev-banner-actions">
           <a href="../" class="dev-banner-link js-switch-stable">Switch to Stable</a>
