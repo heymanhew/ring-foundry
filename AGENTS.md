@@ -12,3 +12,4 @@ Before starting work in this repository, **always read [`PROJECT_SCOPE.md`](./PR
    - Test locally (`npm test && npm run build:dual && node server.mjs` → `http://127.0.0.1:4173/dev/`) before deploying with `npm run deploy`.
 5. **No Portable ZIPs:** GitHub + GitHub Pages replaced portable ZIP packages; do not generate ZIP archives.
 6. **Verify Before Committing:** Always run `npm test` (`scripts/verify-geometry.mjs`) and confirm all tests pass.
+7. **Semantic Versioning:** `package.json` `"version"` is the single source of truth (injected automatically by `vite.config.js` into the UI badge, Dev banner, and STL headers). Keep `stable` on `MAJOR.MINOR.PATCH` (e.g., `2.1.0`) and `main` on the next `-dev` version (e.g., `2.2.0-dev`); bump patch for fixes, minor for features promoted to `stable`, and major for milestones, updating `CHANGELOG.md` alongside.

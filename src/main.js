@@ -45,6 +45,12 @@ import {
 
 configureManifoldWasm(manifoldWasmUrl);
 
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.2.0-dev';
+const APP_COMMIT = typeof __APP_COMMIT__ !== 'undefined' ? __APP_COMMIT__ : '';
+const APP_BUILD_DATE = typeof __APP_BUILD_DATE__ !== 'undefined' ? __APP_BUILD_DATE__ : '';
+const APP_VERSION_TAG = `v${APP_VERSION}`;
+const APP_STL_VERSION = APP_COMMIT ? `${APP_VERSION_TAG} (${APP_COMMIT})` : APP_VERSION_TAG;
+
 const DEFAULT_DIMENSIONS = {
   bandWidthMm: 5.5,
   bottomTaperPct: 0,
@@ -2191,14 +2197,14 @@ async function exportActiveStl(bypassSprueAlert = false) {
       const filename = buildExportFilename();
       const buf = await buildFusedStlBuffer(geometry, {
         scale: 1.0,
-        headerText: `Ring Foundry Studio | ${filename}`,
+        headerText: `Ring Foundry Studio ${APP_STL_VERSION} | ${filename}`,
       });
       triggerBinaryDownload(buf, filename);
     } else if (state.mode === 'pendant') {
       const filename = buildPendantFilename();
       const buf = await buildFusedStlBuffer(geometry, {
         scale: 1.0,
-        headerText: `Ring Foundry Studio | ${filename}`,
+        headerText: `Ring Foundry Studio ${APP_STL_VERSION} | ${filename}`,
       });
       triggerBinaryDownload(buf, filename);
     } else {
@@ -2235,7 +2241,7 @@ async function exportActiveStl(bypassSprueAlert = false) {
 
         const buf = await buildFusedStlBuffer(combined, {
           scale: 1.0,
-          headerText: `Ring Foundry Studio | ${filename}`,
+          headerText: `Ring Foundry Studio ${APP_STL_VERSION} | ${filename}`,
         });
         scaledClone.dispose();
         combined.dispose();
@@ -2243,7 +2249,7 @@ async function exportActiveStl(bypassSprueAlert = false) {
       } else {
         const buf = await buildFusedStlBuffer(geometry, {
           scale,
-          headerText: `Ring Foundry Studio | ${filename}`,
+          headerText: `Ring Foundry Studio ${APP_STL_VERSION} | ${filename}`,
         });
         triggerBinaryDownload(buf, filename);
       }
@@ -2398,7 +2404,26 @@ function initMobileRangeGuards() {
 // ---------------------------------------------------------------------------
 // UI Initialization & Event Binding
 // ---------------------------------------------------------------------------
+function initVersionDisplay() {
+  const badge = $('app-version-badge');
+  const devVer = $('dev-banner-version');
+  const detailParts = [APP_VERSION_TAG];
+  if (APP_COMMIT) detailParts.push(`commit ${APP_COMMIT}`);
+  if (APP_BUILD_DATE) detailParts.push(`built ${APP_BUILD_DATE}`);
+  const tooltip = `Ring Foundry Studio ${detailParts.join(' • ')}`;
+
+  if (badge) {
+    badge.textContent = APP_VERSION_TAG;
+    badge.title = tooltip;
+  }
+  if (devVer) {
+    devVer.textContent = APP_COMMIT ? `${APP_VERSION_TAG} · ${APP_COMMIT}` : APP_VERSION_TAG;
+    devVer.title = tooltip;
+  }
+}
+
 function initUi() {
+  initVersionDisplay();
   initMobileRangeGuards();
 
   // Sync all DOM inputs from fresh JS state on boot (prevents browser F5 refresh from leaving stale checked boxes)
