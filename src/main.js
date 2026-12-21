@@ -19,6 +19,8 @@ import {
   getSprueBaseQuaternion,
   shrinkageScaleFactor,
   computeGeometryVolumeCm3,
+  computeBottomShankWidthMm,
+  computeAutoRingSprueDiameterMm,
 } from './ringGeometry.js';
 import {
   PENDANT_SHAPES,
@@ -44,7 +46,7 @@ import {
 
 configureManifoldWasm(manifoldWasmUrl);
 
-const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.0';
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.1';
 const APP_COMMIT = typeof __APP_COMMIT__ !== 'undefined' ? __APP_COMMIT__ : '';
 const APP_BUILD_DATE = typeof __APP_BUILD_DATE__ !== 'undefined' ? __APP_BUILD_DATE__ : '';
 const APP_VERSION_TAG = `v${APP_VERSION}`;
@@ -103,7 +105,8 @@ const state = {
     includeSprue: false,
     includeVents: false,
     sprueStyle: 'cylinder',
-    sprueDiameterMm: 2.0,
+    autoSprueDiameter: true,
+    sprueDiameterMm: computeAutoRingSprueDiameterMm(DEFAULT_DIMENSIONS.bandWidthMm, DEFAULT_DIMENSIONS.bottomTaperPct),
     sprueLengthMm: 14.0,
   },
 
@@ -260,6 +263,7 @@ const els = {
   sprueOptions: $('sprue-options'),
   creatorSprueStyle: $('creator-sprue-style'),
   creatorSprueDesc: $('creator-sprue-desc'),
+  sprueAutoDiam: $('sprue-auto-diam'),
   sprueDiam: $('sprue-diam'),
   sprueDiamVal: $('sprue-diam-val'),
   sprueLen: $('sprue-len'),
@@ -1148,7 +1152,7 @@ function rebuildCreatorRing(fitCamera = false) {
 
   // Update slider readouts
   els.bandWidthVal.textContent = `${c.bandWidthMm.toFixed(2)} mm`;
-  const taperedBottomMm = Math.max(1.8, c.bandWidthMm * (1 - c.bottomTaperPct / 100));
+  const taperedBottomMm = computeBottomShankWidthMm(c.bandWidthMm, c.bottomTaperPct);
   els.bottomTaperVal.textContent =
     c.bottomTaperPct > 0
       ? `${c.bottomTaperPct.toFixed(0)}% (${taperedBottomMm.toFixed(2)} mm)`
@@ -1160,7 +1164,8 @@ function rebuildCreatorRing(fitCamera = false) {
   els.draftAngleVal.textContent = `${c.draftAngleDeg.toFixed(1)}°`;
   els.signetFaceWidthVal.textContent = `${c.signetFaceWidthMm.toFixed(1)} mm`;
   els.signetTopThickVal.textContent = `${c.signetTopThicknessMm.toFixed(1)} mm`;
-  els.sprueDiamVal.textContent = `${c.sprueDiameterMm.toFixed(2)} mm`;
+  const spruePct = Math.round((c.sprueDiameterMm / taperedBottomMm) * 100);
+  els.sprueDiamVal.textContent = `${c.sprueDiameterMm.toFixed(2)} mm (${spruePct}%)`;
   els.sprueLenVal.textContent = `${c.sprueLengthMm.toFixed(0)} mm`;
 
   els.signetOptions.classList.toggle('hidden', c.profile !== 'signet');
@@ -2182,8 +2187,19 @@ function initUi() {
   els.includeSprue.checked = state.creator.includeSprue;
   els.includeVents.checked = state.creator.includeVents;
   els.creatorSprueStyle.value = state.creator.sprueStyle;
+  if (els.sprueAutoDiam) els.sprueAutoDiam.checked = state.creator.autoSprueDiameter;
   els.sprueDiam.value = String(state.creator.sprueDiameterMm);
   els.sprueLen.value = String(state.creator.sprueLengthMm);
+
+  const syncAutoRingSprueDiameter = () => {
+    if (!state.creator.autoSprueDiameter) return;
+    const autoDiam = computeAutoRingSprueDiameterMm(
+      state.creator.bandWidthMm,
+      state.creator.bottomTaperPct
+    );
+    state.creator.sprueDiameterMm = autoDiam;
+    els.sprueDiam.value = String(autoDiam);
+  };
 
   els.pendantWidth.value = String(state.pendant.widthMm);
   els.pendantHeight.value = String(state.pendant.heightMm);
@@ -2244,6 +2260,7 @@ function initUi() {
       if (prof.id === 'tapered' && state.creator.bottomTaperPct < 10) {
         state.creator.bottomTaperPct = 35;
         els.bottomTaper.value = '35';
+        syncAutoRingSprueDiameter();
       } else if (prof.id === 'comfort' && state.creator.comfortFitMm < 0.25) {
         state.creator.comfortFitMm = 0.45;
         els.comfortFit.value = '0.45';
@@ -2515,11 +2532,13 @@ function initUi() {
 
   els.bandWidth.addEventListener('input', () => {
     state.creator.bandWidthMm = parseFloat(els.bandWidth.value);
+    syncAutoRingSprueDiameter();
     rebuildCreatorRing(false);
   });
 
   els.bottomTaper.addEventListener('input', () => {
     state.creator.bottomTaperPct = parseFloat(els.bottomTaper.value);
+    syncAutoRingSprueDiameter();
     rebuildCreatorRing(false);
   });
 
@@ -2551,6 +2570,9 @@ function initUi() {
     els.comfortFit.value = String(DEFAULT_DIMENSIONS.comfortFitMm);
     els.edgeRound.value = String(DEFAULT_DIMENSIONS.edgeRoundingMm);
     els.draftAngle.value = String(DEFAULT_DIMENSIONS.draftAngleDeg);
+    state.creator.autoSprueDiameter = true;
+    if (els.sprueAutoDiam) els.sprueAutoDiam.checked = true;
+    syncAutoRingSprueDiameter();
     rebuildCreatorRing(false);
   });
 
@@ -2590,8 +2612,20 @@ function initUi() {
     rebuildCreatorRing(false);
   });
 
+  if (els.sprueAutoDiam) {
+    els.sprueAutoDiam.addEventListener('change', () => {
+      state.creator.autoSprueDiameter = els.sprueAutoDiam.checked;
+      syncAutoRingSprueDiameter();
+      rebuildCreatorRing(false);
+    });
+  }
+
   els.sprueDiam.addEventListener('input', () => {
     state.creator.sprueDiameterMm = parseFloat(els.sprueDiam.value);
+    if (state.creator.autoSprueDiameter) {
+      state.creator.autoSprueDiameter = false;
+      if (els.sprueAutoDiam) els.sprueAutoDiam.checked = false;
+    }
     rebuildCreatorRing(false);
   });
 

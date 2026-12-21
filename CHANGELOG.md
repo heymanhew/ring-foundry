@@ -12,7 +12,13 @@ All notable changes to **Ring Foundry Studio** are documented in this file.
 - **Mobile Scroll-Safe Sliders & Fine-Nudge Steppers:** Thumb-only touch targets, vertical-scroll intent lock, and compact `−` / `+` fine-adjustment buttons across all 38 sliders on touchscreens.
 - **Automated Verification Suite (`npm test`):** 12 automated tests covering manifoldness, Manifold-3D single-shell union, STL round-trip, undercuts, shrinkage, weight invariance, font sanitization, multi-letter welding, and ring sizing.
 
-## v2.1.0 (`stable` — Live Release)
+## v2.1.1 (`stable` — Live Release)
+
+### Changed & Fixed
+- **Proportional Auto Bottom-Shank Sprue Sizing:** Ring Creator sprue neck diameter now defaults to **~78%** (75–80% casting sweet spot) of the actual **bottom (6 o'clock) shank width**—automatically scaling with **Band Width** and **Bottom Shank Taper**, with an **Auto** checkbox, live `%` readout, and expanded `1.5–11.0 mm` range.
+- **Local Server Cache Hygiene:** Added `Cache-Control: no-cache, no-store, must-revalidate` for `.html` responses in `server.mjs` so local browser refreshes always load the newest build.
+
+## v2.1.0 (`stable`)
 
 ### Added
 - **Manifold-3D Boolean Union STL Export:** Automatically fuses overlapping ring, sprue, vent, bail, and letter sub-shells into a single watertight, zero-intersection mesh on export so strict resin and FDM slicers (ELEGOO SatelLite, Chitubox, Lychee, OrcaSlicer, PrusaSlicer) open STLs with zero repair warnings.

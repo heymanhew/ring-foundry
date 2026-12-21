@@ -119,7 +119,11 @@ const server = http.createServer((req, res) => {
   }
 
   const ext = path.extname(resolved).toLowerCase();
-  streamFileSafe(resolved, res, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+  const headers = { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' };
+  if (ext === '.html') {
+    headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
+  }
+  streamFileSafe(resolved, res, headers);
 });
 
 server.on('error', (err) => {
