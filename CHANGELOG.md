@@ -2,17 +2,21 @@
 
 All notable changes to **Ring Foundry Studio** are documented in this file.
 
-## Unreleased (`main` — Developer Mode)
+## v2.2.0-dev (`main` — Developer Mode)
 
 ### Added (Developer Mode Preview)
-- **Letter / Initial Pendants** (`A–Z`, `0–9`, 1–3 characters) across 4 offline bundled jewelry fonts (**Signet Bookman**, **Classic Serif**, **Modern Sans**, **Calligraphic Script**) with automatic Center-of-Mass balanced single or twin top bails (`<= 0.1%` undercut across all 104 uppercase combinations).
+- **Curated 7-Font Jewelry Lineup:** `Classic Serif`, `Signet Bookman`, `Modern Sans`, `Coiny Bubble`, `Titan One`, `Bungee Heavy`, and `Alfa Slab One` (locked to uppercase with unsupported/floating-dot symbols blocked so `?` never appears on exported patterns).
+- **Contour-Hugging Multi-Letter Auto-Weld:** 2–3 character letter pendants (`JM`, `CAT`, `NYC`, `MOM`) automatically squeeze along their 2D silhouettes into one solid connected piece with a **Letter Squeeze / Weld Overlap** slider, **Balanced Twin Outer Bails**, and a single proportional **Letter Scale** slider.
 - **Raised Letters / Monograms on Signet Rings** with font, scale, relief height, and `0° / 90° / 180° / 270°` orientation controls.
 - **Jeweler Face-Split Export Modes:** **Split Crown / Shank** (`Y = 0`) and **Split Across Face (L / R ×2)** (`X = 0`) with verified outward cut-face caps.
-- **Automated Verification Suite (`npm test`):** Directed-edge manifold, STL round-trip, undercut, shrinkage, weight invariance, and ring-size checks in `scripts/verify-geometry.mjs`.
+- **Mobile Scroll-Safe Sliders & Fine-Nudge Steppers:** Thumb-only touch targets, vertical-scroll intent lock, and compact `−` / `+` fine-adjustment buttons across all 38 sliders on touchscreens.
+- **Automated Verification Suite (`npm test`):** 12 automated tests covering manifoldness, Manifold-3D single-shell union, STL round-trip, undercuts, shrinkage, weight invariance, font sanitization, multi-letter welding, and ring sizing.
 
-## Stable (`stable` — Live Release)
+## v2.1.0 (`stable` — Live Release)
 
 ### Added
+- **Manifold-3D Boolean Union STL Export:** Automatically fuses overlapping ring, sprue, vent, bail, and letter sub-shells into a single watertight, zero-intersection mesh on export so strict resin and FDM slicers (ELEGOO SatelLite, Chitubox, Lychee, OrcaSlicer, PrusaSlicer) open STLs with zero repair warnings.
+- **Visible App Version & Build Stamp:** Semantic version badge in the top bar (plus short commit ID in Dev Mode and embedded in exported STL file headers).
 - **Viewport Shading Modes:** Distraction-free **Flat** shading as the default look, plus **Satin** (cast silver finish) and **Polished** (studio environment silver) buttons in the bottom toolbar alongside Gold, Bronze, PLA, and Draft Check.
 - **Round Flask Option:** Toggle between Rectangular (`4.25" × 2.75"`) and **Round** (`2.50"` default diameter / `63.5 mm`) sand-casting flasks with circular 3D wall + safe-sand overlay and exact bounding-circle fit checks.
 - **`.999 Fine Silver` Alloy Preset:** Verified `10.49 g/cm³` density and `1.9%` casting shrinkage preset in both alloy selectors and the weight table.
