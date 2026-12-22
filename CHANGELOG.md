@@ -12,7 +12,13 @@ All notable changes to **Ring Foundry Studio** are documented in this file.
 - **Mobile Scroll-Safe Sliders & Fine-Nudge Steppers:** Thumb-only touch targets, vertical-scroll intent lock, and compact `−` / `+` fine-adjustment buttons across all 38 sliders on touchscreens.
 - **Automated Verification Suite (`npm test`):** 12 automated tests covering manifoldness, Manifold-3D single-shell union, STL round-trip, undercuts, shrinkage, weight invariance, font sanitization, multi-letter welding, and ring sizing.
 
-## v2.1.1 (`stable` — Live Release)
+## v2.1.2 (`stable` — Live Release)
+
+### Fixed
+- **Knife Edge & Peaked-Profile Sprue Connection:** `buildSprueGeometry` now evaluates each ring profile's exact outer-wall drop at the sprue's widest Z-edges (`createProfileRadiiEvaluator`), seating the sprue gate cleanly past sloping V-walls and domed shoulders with `0.00%` undercuts and verified bore clearance.
+- **Independent Tapered Band Memory When Switching Profiles:** **Tapered Band** now keeps its own `35%` default taper independent of other profiles, so clicking into Tapered Band previews at `35%` and switching back to another profile restores your exact adjusted **Bottom Shank Taper** (and Auto sprue diameter).
+
+## v2.1.1 (`stable`)
 
 ### Changed & Fixed
 - **Proportional Auto Bottom-Shank Sprue Sizing:** Ring Creator sprue neck diameter now defaults to **~78%** (75–80% casting sweet spot) of the actual **bottom (6 o'clock) shank width**—automatically scaling with **Band Width** and **Bottom Shank Taper**, with an **Auto** checkbox, live `%` readout, and expanded `1.5–11.0 mm` range.

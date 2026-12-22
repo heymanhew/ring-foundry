@@ -2532,6 +2532,12 @@ function initUi() {
   els.signetFontSelect.value = state.creator.signetFont;
   els.pendantLetterFont.value = state.pendant.letterFont;
 
+  // Keep Tapered Band's taper (default 35%) independent from non-tapered profiles' taper (default 0%),
+  // so browsing into Tapered Band always uses its own setting and clicking away restores yours.
+  let taperedProfileTaperPct = 35;
+  let otherProfileTaperPct = state.creator.bottomTaperPct;
+  let autoComfortPrevVal = null;
+
   // Populate Band Profile buttons
   for (const prof of RING_PROFILES) {
     const btn = document.createElement('button');
@@ -2540,19 +2546,37 @@ function initUi() {
     btn.dataset.profile = prof.id;
     btn.textContent = prof.name;
     btn.addEventListener('click', () => {
+      const prevProfile = state.creator.profile;
       state.creator.profile = prof.id;
       for (const b of els.profileGrid.querySelectorAll('.profile-btn')) {
         b.classList.toggle('active', b.dataset.profile === prof.id);
       }
       els.profileDesc.textContent = prof.description;
-      if (prof.id === 'tapered' && state.creator.bottomTaperPct < 10) {
-        state.creator.bottomTaperPct = 35;
-        els.bottomTaper.value = '35';
+
+      if (prof.id === 'tapered' && prevProfile !== 'tapered') {
+        otherProfileTaperPct = state.creator.bottomTaperPct;
+        state.creator.bottomTaperPct = taperedProfileTaperPct;
+        els.bottomTaper.value = String(taperedProfileTaperPct);
         syncAutoRingSprueDiameter();
-      } else if (prof.id === 'comfort' && state.creator.comfortFitMm < 0.25) {
-        state.creator.comfortFitMm = 0.45;
-        els.comfortFit.value = '0.45';
+      } else if (prof.id !== 'tapered' && prevProfile === 'tapered') {
+        taperedProfileTaperPct = state.creator.bottomTaperPct;
+        state.creator.bottomTaperPct = otherProfileTaperPct;
+        els.bottomTaper.value = String(otherProfileTaperPct);
+        syncAutoRingSprueDiameter();
       }
+
+      if (prof.id === 'comfort') {
+        if (autoComfortPrevVal === null && state.creator.comfortFitMm < 0.25) {
+          autoComfortPrevVal = state.creator.comfortFitMm;
+          state.creator.comfortFitMm = 0.45;
+          els.comfortFit.value = '0.45';
+        }
+      } else if (autoComfortPrevVal !== null) {
+        state.creator.comfortFitMm = autoComfortPrevVal;
+        els.comfortFit.value = String(autoComfortPrevVal);
+        autoComfortPrevVal = null;
+      }
+
       rebuildCreatorRing(false);
     });
     els.profileGrid.appendChild(btn);
@@ -2881,7 +2905,13 @@ function initUi() {
   });
 
   els.bottomTaper.addEventListener('input', () => {
-    state.creator.bottomTaperPct = parseFloat(els.bottomTaper.value);
+    const val = parseFloat(els.bottomTaper.value);
+    state.creator.bottomTaperPct = val;
+    if (state.creator.profile === 'tapered') {
+      taperedProfileTaperPct = val;
+    } else {
+      otherProfileTaperPct = val;
+    }
     syncAutoRingSprueDiameter();
     rebuildCreatorRing(false);
   });
@@ -2892,6 +2922,7 @@ function initUi() {
   });
 
   els.comfortFit.addEventListener('input', () => {
+    autoComfortPrevVal = null;
     state.creator.comfortFitMm = parseFloat(els.comfortFit.value);
     rebuildCreatorRing(false);
   });
@@ -2907,9 +2938,15 @@ function initUi() {
   });
 
   els.resetDimsBtn.addEventListener('click', () => {
+    taperedProfileTaperPct = 35;
+    otherProfileTaperPct = DEFAULT_DIMENSIONS.bottomTaperPct;
+    autoComfortPrevVal = null;
     Object.assign(state.creator, DEFAULT_DIMENSIONS);
+    if (state.creator.profile === 'tapered') {
+      state.creator.bottomTaperPct = taperedProfileTaperPct;
+    }
     els.bandWidth.value = String(DEFAULT_DIMENSIONS.bandWidthMm);
-    els.bottomTaper.value = String(DEFAULT_DIMENSIONS.bottomTaperPct);
+    els.bottomTaper.value = String(state.creator.bottomTaperPct);
     els.wallThick.value = String(DEFAULT_DIMENSIONS.wallThicknessMm);
     els.comfortFit.value = String(DEFAULT_DIMENSIONS.comfortFitMm);
     els.edgeRound.value = String(DEFAULT_DIMENSIONS.edgeRoundingMm);

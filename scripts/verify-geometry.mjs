@@ -691,6 +691,46 @@ test('Auto proportional ring sprue sizing targets 75-80% of tapered bottom shank
     computeAutoRingSprueDiameterMm(6.0, 35) < computeAutoRingSprueDiameterMm(6.0, 0),
     'Bottom shank taper must proportionally reduce auto sprue diameter'
   );
+
+  // Knife Edge sprue engagement: gate must embed past sloping V-walls (0% raw undercut, positive bore clearance)
+  for (const wall of [2.2, 4.0]) {
+    const g = generateRingPatternGeometry({
+      ...RING_BASE,
+      profile: 'knife',
+      bandWidthMm: 5.5,
+      wallThicknessMm: wall,
+      includeSprue: true,
+      sprueStyle: 'cylinder',
+      sprueDiameterMm: computeAutoRingSprueDiameterMm(5.5, 0),
+    });
+    const uc = auditMeshUndercuts(g, { pullAxis: 'z', singleSided: false });
+    assert.ok(uc.undercutPct <= 0.5, `Knife edge wall ${wall}mm raw undercut ${uc.undercutPct.toFixed(2)}%`);
+    const pos = g.getAttribute('position');
+    const idx = g.getIndex();
+    const [r0, r1] = g.userData.partRanges;
+    let minY = Infinity, maxY = -Infinity;
+    for (let t = 0; t < r0.triCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const y = pos.getY(idx.getX((r0.startTri + t) * 3 + k));
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    const cy = 0.5 * (minY + maxY);
+    const rInner = RING_BASE.innerDiameterMm / 2;
+    let minSprueR = Infinity;
+    for (let t = 0; t < r1.triCount; t++) {
+      for (let k = 0; k < 3; k++) {
+        const vi = idx.getX((r1.startTri + t) * 3 + k);
+        const r = Math.hypot(pos.getX(vi), pos.getY(vi) - cy);
+        if (r < minSprueR) minSprueR = r;
+      }
+    }
+    // Must stay clear of inner bore AND embed past Knife Edge's sloping outer wall at s=0.77
+    assert.ok(minSprueR > rInner + 0.25, `Knife edge wall ${wall}mm sprue too close to bore (${minSprueR.toFixed(2)} vs ${rInner.toFixed(2)})`);
+    assert.ok(minSprueR < rInner + wall * 0.55, `Knife edge wall ${wall}mm sprue failed to engage sloping V-walls (minR=${minSprueR.toFixed(2)})`);
+    g.dispose();
+  }
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.\n`);

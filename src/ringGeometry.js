@@ -89,29 +89,27 @@ function smin(a, b, k) {
  * Evaluates a single cross-section 2D loop (array of [r, z]) at angle theta.
  * For `halfOnly === true`, returns the upper half z in [0, halfW] with a flat closing edge on z = 0.
  */
-function buildProfileLoop({
+/**
+ * Returns an evaluator `(s) => { rIn, rOut, zAbs }` for normalized half-width s in [0, 1]
+ * matching the exact cross-sectional geometry of any ring profile.
+ */
+function createProfileRadiiEvaluator({
   profile,
   innerRadius,
   wallThickness,
   bandWidth,
   edgeRounding,
   comfortFitMm = 0.35,
-  draftAngleDeg,
-  halfOnly,
-  profileSamples,
+  draftAngleDeg = 2.5,
 }) {
   const halfW = bandWidth / 2;
   const maxDraftOffset = Math.max(0, (wallThickness - 0.55) * 0.45);
   const draftTan = Math.tan((draftAngleDeg * Math.PI) / 180);
   const draftOffset = Math.min(halfW * draftTan, maxDraftOffset);
-
-  // Sample half-profile along normalized height s in [0, 1] (z = s * halfW)
-  // For a given s in [0, 1], compute rIn(s) and rOut(s).
-  // Draft widens the wall at s = 0 (parting plane) and narrows it slightly toward s = 1.
   const bevel = clamp(edgeRounding, 0.05, Math.min(halfW * 0.48, wallThickness * 0.48));
   const safeComfort = clamp(comfortFitMm, 0, Math.min(wallThickness * 0.42, 1.15));
 
-  function evalRadii(s) {
+  return function evalRadii(s) {
     const absS = clamp(Math.abs(s), 0, 1);
     const zAbs = absS * halfW;
 
@@ -177,7 +175,31 @@ function buildProfileLoop({
     }
 
     return { rIn, rOut, zAbs };
-  }
+  };
+}
+
+function buildProfileLoop({
+  profile,
+  innerRadius,
+  wallThickness,
+  bandWidth,
+  edgeRounding,
+  comfortFitMm = 0.35,
+  draftAngleDeg,
+  halfOnly,
+  profileSamples,
+}) {
+  const halfW = bandWidth / 2;
+  const bevel = clamp(edgeRounding, 0.05, Math.min(halfW * 0.48, wallThickness * 0.48));
+  const evalRadii = createProfileRadiiEvaluator({
+    profile,
+    innerRadius,
+    wallThickness,
+    bandWidth,
+    edgeRounding,
+    comfortFitMm,
+    draftAngleDeg,
+  });
 
   const pts = [];
   const halfSamples = Math.max(8, Math.floor(profileSamples / 2));
@@ -642,7 +664,7 @@ function buildLoftedTube({
       const phi = halfOnly ? (j / phiSteps) * Math.PI : (j / phiSteps) * Math.PI * 2;
       const uLocal = uOffset + rx * Math.cos(phi);
       const wLocal = rz * Math.sin(phi);
-      const archExtra = evalTopArch ? archWeight * evalTopArch(uLocal) : 0;
+      const archExtra = evalTopArch ? archWeight * evalTopArch(uLocal, wLocal) : 0;
       const dAlong = baseDist + archExtra;
 
       p.copy(baseCenter)
@@ -712,7 +734,7 @@ function buildLoftedTube({
     }
   } else {
     const topSection = evalCrossSection(1);
-    const topArchCenter = evalTopArch ? evalTopArch(topSection.uOffset || 0) : 0;
+    const topArchCenter = evalTopArch ? evalTopArch(topSection.uOffset || 0, 0) : 0;
     const topCapIdx = positions.length / 3;
     p.copy(baseCenter)
       .addScaledVector(uAxis, topSection.uOffset || 0)
@@ -752,6 +774,7 @@ function buildStyledSprue({
   embedMm = 1.0,
   ringOuterRadiusMm = 11.5,
   maxBandHalfWidthMm = 4.0,
+  evalProfileArchW = null,
   halfOnly = false,
 }) {
   // Ensure strictly right-handed frame: uAxis x dirIn = wAxis
@@ -772,11 +795,14 @@ function buildStyledSprue({
   const baseCenter = contactPoint.clone().addScaledVector(dirIn, -sprueLengthMm);
 
   // Shank-hugging arc function: curves gate edges upward along the circular outer contour of the ring
+  // AND follows the ring cross-section drop across band width (e.g. Knife Edge V-walls, Half-Round dome).
   const R = Math.max(6.0, ringOuterRadiusMm);
   const hugArc = (uLocal) => {
     const uClamped = Math.min(Math.abs(uLocal), R * 0.72);
     return R - Math.sqrt(Math.max(0.01, R * R - uClamped * uClamped));
   };
+  const topArch = (arcScale) => (uLocal, wLocal = 0) =>
+    hugArc(uLocal) * arcScale + (evalProfileArchW ? evalProfileArchW(wLocal) : 0);
 
   if (style === 'cylinder') {
     // Non-tapered solid straight cylinder sprue with shank-hugging gate cap
@@ -787,7 +813,7 @@ function buildStyledSprue({
       wAxis: w,
       totalLength: totalLen,
       evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
-      evalTopArch: (uLocal) => hugArc(uLocal) * 0.92,
+      evalTopArch: topArch(0.92),
       halfOnly,
       lengthSteps: 12,
       radialSteps: 36,
@@ -807,7 +833,7 @@ function buildStyledSprue({
         const r = rBase * (1 - t) + rGate * t;
         return { rx: r, rz: r, uOffset: 0 };
       },
-      evalTopArch: (uLocal) => hugArc(uLocal) * 0.92,
+      evalTopArch: topArch(0.92),
       halfOnly,
       lengthSteps: 14,
       radialSteps: 36,
@@ -832,7 +858,7 @@ function buildStyledSprue({
         const rz = rNeck + (rBase - rNeck) * baseFlare + (rGateW - rNeck) * fanFlare;
         return { rx, rz, uOffset: 0 };
       },
-      evalTopArch: (uLocal) => hugArc(uLocal) * 0.92,
+      evalTopArch: topArch(0.92),
       halfOnly,
       lengthSteps: 28,
       radialSteps: 40,
@@ -885,7 +911,7 @@ function buildStyledSprue({
             uOffset: sign * spreadU * s,
           };
         },
-        evalTopArch: (uLocal) => hugArc(uLocal),
+        evalTopArch: topArch(1.0),
         halfOnly,
         lengthSteps: 22,
         radialSteps: 28,
@@ -922,7 +948,7 @@ function buildStyledSprue({
       const rz = rNeck + (rBase - rNeck) * baseBell + (rGateW - rNeck) * upperCurve;
       return { rx, rz, uOffset: 0 };
     },
-    evalTopArch: (uLocal) => hugArc(uLocal) * 0.95,
+    evalTopArch: topArch(0.95),
     halfOnly,
     lengthSteps: 34,
     radialSteps: 44,
@@ -936,10 +962,14 @@ function buildStyledSprue({
 function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
   const {
     profile = 'comfort',
+    signetShape = 'oval',
     innerDiameterMm = 18.14,
     wallThicknessMm = 2.2,
     bandWidthMm = 5.5,
     bottomTaperPct = 0,
+    edgeRoundingMm = 0.5,
+    comfortFitMm = 0.35,
+    draftAngleDeg = 2.5,
     sprueStyle = 'cylinder',
     sprueDiameterMm = computeAutoRingSprueDiameterMm(bandWidthMm, bottomTaperPct),
     sprueLengthMm = 14.0,
@@ -950,8 +980,45 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
   const halfOnly = forceHalfOnly !== null ? forceHalfOnly : patternMode !== 'full';
   const zMid = halfOnly ? 0 : 0.5 * (ringGeo.boundingBox.min.z + ringGeo.boundingBox.max.z);
   const bottomWall = profile === 'tapered' ? wallThicknessMm * 0.94 : wallThicknessMm;
-  const rBottom = innerDiameterMm / 2 + bottomWall;
+  const innerRadius = innerDiameterMm / 2;
+  const rBottom = innerRadius + bottomWall;
   const bottomShankWidth = computeBottomShankWidthMm(bandWidthMm, bottomTaperPct);
+  const halfW = bottomShankWidth * 0.5;
+  const baseEmbedMm = Math.min(1.1, bottomWall * 0.56);
+
+  // Compute exact cross-section wall drop at the sprue's widest Z contact (e.g. Knife Edge V-walls,
+  // Half-Round dome, Cathedral arch) so the gate embeds cleanly past the sloping walls with zero air gap,
+  // while staying strictly outside the inner bore and keeping the gate cap Z-flat (0% undercut).
+  const baseProfile = profile === 'signet' ? (signetShape === 'flattop' ? 'flat' : 'comfort') : profile;
+  const evalRadii = createProfileRadiiEvaluator({
+    profile: baseProfile,
+    innerRadius,
+    wallThickness: bottomWall,
+    bandWidth: bottomShankWidth,
+    edgeRounding: edgeRoundingMm,
+    comfortFitMm,
+    draftAngleDeg,
+  });
+  const rOutCenter = evalRadii(0).rOut;
+  const rNeck = sprueDiameterMm * 0.5;
+  const gateHalfW =
+    sprueStyle === 'fan'
+      ? Math.min(rNeck * 0.62, halfW * 0.72)
+      : sprueStyle === 'ybranch'
+        ? Math.min(Math.max(0.95, rNeck * 0.78), halfW * 0.88)
+        : sprueStyle === 'bell'
+          ? Math.min(rNeck * 1.12, halfW * 0.94)
+          : rNeck;
+  const sEdge = clamp(gateHalfW / Math.max(0.5, halfW), 0, 0.96);
+  const edgeRadii = evalRadii(sEdge);
+  const profileDrop = Math.max(0, rOutCenter - edgeRadii.rOut);
+  const edgeWall = Math.max(0.35, edgeRadii.rOut - edgeRadii.rIn);
+  const desiredEmbed = Math.max(baseEmbedMm, profileDrop + Math.min(baseEmbedMm, edgeWall * 0.55));
+  const maxSafeEmbed = Math.max(
+    baseEmbedMm,
+    rOutCenter - (edgeRadii.rIn + Math.max(0.28, edgeWall * 0.3))
+  );
+  const embedMm = Math.min(desiredEmbed, maxSafeEmbed);
 
   return buildStyledSprue({
     style: sprueStyle,
@@ -961,9 +1028,9 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
     wAxis: new THREE.Vector3(0, 0, 1),
     sprueDiameterMm,
     sprueLengthMm,
-    embedMm: Math.min(1.1, bottomWall * 0.56),
+    embedMm,
     ringOuterRadiusMm: rBottom,
-    maxBandHalfWidthMm: bottomShankWidth * 0.5,
+    maxBandHalfWidthMm: halfW,
     halfOnly,
   });
 }
