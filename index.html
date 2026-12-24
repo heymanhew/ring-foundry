@@ -7,9 +7,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Viewer</title>
-    <script type="module" crossorigin src="./assets/index-Ykgz4jOl.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CsKZ293d.css">
+    <title>Ring Foundry Studio — Sand-Casting Pattern Creator &amp; STL Resizer</title>
+    <script type="module" crossorigin src="./assets/index-NeKfeYQO.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DdUbaytW.css">
   </head>
   <body>
     <div id="app">
@@ -20,9 +20,9 @@
           <div class="brand-copy">
             <div class="brand-title-row">
               <h1>Ring Foundry Studio</h1>
-              <span id="app-version-badge" class="version-badge" title="Ring Foundry Studio version">v2.1.3</span>
+              <span id="app-version-badge" class="version-badge" title="Ring Foundry Studio version">v2.1.4</span>
             </div>
-            <p class="brand-sub">Sand-Casting Pattern Creator &amp; STL Inspector</p>
+            <p class="brand-sub">Sand-Casting Pattern Creator &amp; STL Resizer</p>
           </div>
         </div>
 
@@ -34,8 +34,7 @@
             Pendant Creator
           </button>
           <button id="tab-viewer" class="mode-tab" role="tab" aria-selected="false">
-            STL Inspector
-            <span id="loaded-count-badge" class="badge hidden">0</span>
+            STL Resizer
           </button>
         </nav>
 
@@ -48,9 +47,9 @@
             <span class="channel-dot" aria-hidden="true"></span>
             <span class="channel-label">Dev Mode</span>
           </a>
-          <label class="btn btn-secondary file-btn" title="Open one or more .stl files from your computer">
+          <label class="btn btn-secondary file-btn" title="Open an .stl file to resize &amp; prep for sand casting">
             <span>Open .STL</span>
-            <input id="global-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+            <input id="global-stl-input" type="file" accept=".stl,.STL" hidden />
           </label>
           <button id="header-export-btn" class="btn btn-primary">Export STL</button>
         </div>
@@ -217,17 +216,7 @@
               </label>
 
               <div id="sprue-options" class="sub-card hidden">
-                <label class="field-label" for="creator-sprue-style">Sprue Style</label>
-                <select id="creator-sprue-style" class="select-input">
-                  <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                  <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="fan">Flat Fan / Fishtail Gate</option>
-                  <option value="ybranch">Y-Branch (Dual Feed)</option>
-                </select>
-                <p id="creator-sprue-desc" class="hint-text mt-4"></p>
-
-                <div class="control-row mt-8">
+                <div class="control-row">
                   <label for="sprue-diam">Sprue Neck Ø</label>
                   <label class="inline-toggle" title="Automatically scale sprue to <=79% of bottom shank width (max 3.5 mm)">
                     <input id="sprue-auto-diam" type="checkbox" checked />
@@ -253,7 +242,7 @@
               <div class="action-stack mt-12">
                 <button id="creator-export-btn" class="btn btn-primary full-w">Export Binary STL</button>
                 <button id="send-to-viewer-btn" class="btn btn-secondary full-w">
-                  Open in STL Inspector (Measure / Slice)
+                  Open in STL Resizer (Slice / Check)
                 </button>
                 <div id="export-filename-preview" class="filename-preview"></div>
               </div>
@@ -360,16 +349,7 @@
               </label>
 
               <div id="pendant-sprue-options" class="sub-card hidden">
-                <label class="field-label" for="pendant-sprue-style">Sprue Style</label>
-                <select id="pendant-sprue-style" class="select-input">
-                  <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                  <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="fan">Flat Fan / Fishtail Gate</option>
-                  <option value="ybranch">Y-Branch (Dual Feed)</option>
-                </select>
-
-                <div class="control-row mt-8">
+                <div class="control-row">
                   <label for="pendant-sprue-diam">Sprue Neck Ø</label>
                   <span id="pendant-sprue-diam-val" class="mono">2.00 mm</span>
                 </div>
@@ -395,112 +375,43 @@
               <div class="action-stack mt-12">
                 <button id="pendant-export-btn" class="btn btn-primary full-w">Export Pendant STL</button>
                 <button id="pendant-to-viewer-btn" class="btn btn-secondary full-w">
-                  Open in STL Inspector (Measure / Slice)
+                  Open in STL Resizer (Slice / Check)
                 </button>
                 <div id="pendant-filename-preview" class="filename-preview"></div>
               </div>
             </section>
           </div>
 
-          <!-- MODE 3: STL VIEWER & INSPECTOR -->
+          <!-- MODE 3: STL RESIZER & SAND-CASTING PREP -->
           <div id="panel-viewer" class="panel-stack hidden">
             <section class="card">
               <div class="card-head">
-                <h2>STL Files</h2>
+                <h2>STL File</h2>
                 <label class="btn btn-mini btn-secondary file-btn">
-                  + Add Files
-                  <input id="viewer-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+                  Open .STL
+                  <input id="viewer-stl-input" type="file" accept=".stl,.STL" hidden />
                 </label>
               </div>
 
               <div id="stl-drop-box" class="drop-box">
                 <div class="drop-icon">⬇</div>
-                <p><strong>Drop .STL files here</strong></p>
-                <p class="hint-text">or click “Open .STL” to inspect files from your jeweler</p>
+                <p><strong>Drop an .STL file here</strong></p>
+                <p class="hint-text">Resize rings, check draft &amp; hollow backs, and add a pouring sprue</p>
               </div>
 
               <ul id="stl-file-list" class="file-list"></ul>
             </section>
 
-            <section class="card" id="viewer-tools-card">
-              <div class="card-head">
-                <h2>Inspection Tools</h2>
-              </div>
-
-              <div class="tool-block">
-                <div class="control-row">
-                  <label>2-Point Caliper</label>
-                  <button id="caliper-toggle-btn" class="btn btn-mini btn-secondary">Enable Caliper</button>
-                </div>
-                <p class="hint-text">Click two opposite points inside a ring bore to measure exact Ø and US size.</p>
-                <div id="caliper-result" class="caliper-box hidden">
-                  <div>
-                    <span>Distance</span>
-                    <strong id="caliper-dist-mm">—</strong>
-                  </div>
-                  <div>
-                    <span>≈ Ring Size</span>
-                    <strong id="caliper-us-size">—</strong>
-                  </div>
-                  <button id="caliper-clear-btn" class="btn btn-mini btn-ghost">Clear</button>
-                </div>
-              </div>
-
-              <div class="tool-block mt-10">
-                <div class="control-row">
-                  <label>Cross-Section Slicer</label>
-                  <div class="seg-group" id="clip-axis-group">
-                    <button type="button" class="seg-btn active" data-axis="off">Off</button>
-                    <button type="button" class="seg-btn" data-axis="z">Z</button>
-                    <button type="button" class="seg-btn" data-axis="y">Y</button>
-                    <button type="button" class="seg-btn" data-axis="x">X</button>
-                  </div>
-                </div>
-                <div id="clip-slider-wrap" class="hidden mt-8">
-                  <div class="control-row">
-                    <label for="clip-slider">Cut Position</label>
-                    <span id="clip-val" class="mono">50%</span>
-                  </div>
-                  <input id="clip-slider" type="range" min="0" max="100" step="0.5" value="50" />
-                </div>
-              </div>
-
-              <div class="tool-block mt-10">
-                <div class="control-row">
-                  <label>Rotate Model (90°)</label>
-                  <div class="seg-group" id="viewer-rotate-group">
-                    <button type="button" class="seg-btn" data-rot="x" title="Rotate 90° around X axis">X 90°</button>
-                    <button type="button" class="seg-btn" data-rot="y" title="Rotate 90° around Y axis">Y 90°</button>
-                    <button type="button" class="seg-btn" data-rot="z" title="Rotate 90° around Z axis">Z 90°</button>
-                  </div>
-                </div>
-                <div class="quick-btns mt-6">
-                  <button type="button" id="viewer-lay-flat-btn" class="btn btn-mini btn-ghost" title="Orient bore axis to Z (flat on build plate)">
-                    Lay Flat (Z)
-                  </button>
-                  <button type="button" id="viewer-stand-up-btn" class="btn btn-mini btn-ghost" title="Orient bore axis to Y (standing upright)">
-                    Stand Upright (Y)
-                  </button>
-                </div>
-                <p class="hint-text mt-4">Rotates the imported STL directly (updates build-plate orientation &amp; export).</p>
-              </div>
-            </section>
-
             <section class="card" id="viewer-scale-card">
               <div class="card-head">
-                <h2>Adjust &amp; Export STL</h2>
+                <h2>Ring Resizer</h2>
                 <button type="button" id="viewer-reset-adj-btn" class="btn btn-mini btn-ghost" title="Reset all STL adjustments to original">
                   Reset
                 </button>
               </div>
 
-              <div class="seg-group full" id="scale-mode-group">
-                <button type="button" class="seg-btn active" data-smode="deform">Ring Sliders</button>
-                <button type="button" class="seg-btn" data-smode="percent">Uniform Scale</button>
-              </div>
-
               <!-- RING-AWARE CYLINDRICAL DEFORMERS -->
-              <div id="scale-deform-panel" class="mt-8">
+              <div id="scale-deform-panel">
                 <div class="bore-banner" id="bore-info-banner">
                   <div class="control-row">
                     <span>Detected Bore</span>
@@ -573,25 +484,44 @@
                 <input id="deform-draft-deg" type="range" min="0" max="8" step="0.5" value="0" />
 
                 <p class="hint-text mt-8">
-                  Ring Sliders adjust finger size, wall thickness, width, taper &amp; draft independently while preserving detail. (On rings with round stone seats/prongs, non-uniform changes may slightly ovalize round seats.)
+                  Resizes finger size, wall thickness, width, taper &amp; sand draft independently without crushing thin bands.
                 </p>
               </div>
+            </section>
 
-              <!-- UNIFORM SCALE -->
-              <div id="scale-percent-panel" class="hidden mt-8">
+            <section class="card" id="viewer-tools-card">
+              <div class="card-head">
+                <h2>Sand-Casting Prep &amp; Sprue</h2>
+              </div>
+
+              <div class="tool-block">
                 <div class="control-row">
-                  <label for="viewer-scale-slider">Uniform Scale</label>
-                  <span id="viewer-scale-val" class="mono">100.0%</span>
+                  <label>Cross-Section Slicer</label>
+                  <div class="seg-group" id="clip-axis-group">
+                    <button type="button" class="seg-btn active" data-axis="off">Off</button>
+                    <button type="button" class="seg-btn" data-axis="z">Z</button>
+                    <button type="button" class="seg-btn" data-axis="y">Y</button>
+                    <button type="button" class="seg-btn" data-axis="x">X</button>
+                  </div>
                 </div>
-                <input id="viewer-scale-slider" type="range" min="50" max="160" step="0.2" value="100" />
-                <div class="quick-btns mt-6">
-                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="100">Reset 100%</button>
-                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="101.8">+1.8% Silver</button>
-                  <button type="button" class="btn btn-mini btn-ghost" data-quick-scale="102.0">+2.0% Bronze</button>
+                <p class="hint-text">Slice open to verify solid walls (catch hollowed-out lost-wax backs).</p>
+                <div id="clip-slider-wrap" class="hidden mt-8">
+                  <div class="control-row">
+                    <label for="clip-slider">Cut Position</label>
+                    <span id="clip-val" class="mono">50%</span>
+                  </div>
+                  <input id="clip-slider" type="range" min="0" max="100" step="0.5" value="50" />
                 </div>
-                <p class="hint-text mt-8">
-                  Uniform Scale resizes every dimension proportionally (useful for charms, pendants, or pure shrinkage scaling).
-                </p>
+              </div>
+
+              <div class="tool-block mt-10">
+                <div class="control-row">
+                  <label>Flask Orientation</label>
+                  <button type="button" id="viewer-lay-flat-btn" class="btn btn-mini btn-secondary" title="Orient ring bore vertically along Z so it lays flat in the sand flask">
+                    Lay Flat (Z)
+                  </button>
+                </div>
+                <p class="hint-text">Lays an upright imported ring flat on the parting plane for 2-part sand molding.</p>
               </div>
 
               <div class="sub-card mt-10">
@@ -612,17 +542,7 @@
                 </label>
 
                 <div id="viewer-sprue-options" class="hidden mt-8">
-                  <label class="field-label" for="viewer-sprue-style">Sprue Style</label>
-                  <select id="viewer-sprue-style" class="select-input">
-                    <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                    <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                    <option value="cone">Tapered Cone (Classic)</option>
-                    <option value="fan">Flat Fan / Fishtail Gate</option>
-                    <option value="ybranch">Y-Branch (Dual Feed)</option>
-                  </select>
-                  <p id="viewer-sprue-desc" class="hint-text mt-4"></p>
-
-                  <label class="field-label mt-8">Attach Side</label>
+                  <label class="field-label">Attach Side</label>
                   <div class="seg-group full" id="viewer-sprue-side-group">
                     <button type="button" class="seg-btn active" data-side="-y">-Y</button>
                     <button type="button" class="seg-btn" data-side="+y">+Y</button>
@@ -662,7 +582,7 @@
               </div>
 
               <button id="viewer-export-btn" class="btn btn-primary full-w mt-10" disabled>
-                Export STL
+                Export Prepped STL
               </button>
             </section>
           </div>
@@ -702,7 +622,7 @@
           <div id="drag-overlay" class="drag-overlay hidden">
             <div class="drag-overlay-box">
               <div class="drop-icon">◎</div>
-              <h3>Drop .STL File to Inspect</h3>
+              <h3>Drop .STL File to Resize &amp; Prep</h3>
               <p>Supports Binary &amp; ASCII STL meshes in millimeters</p>
             </div>
           </div>
@@ -723,20 +643,15 @@
             </div>
           </div>
 
-          <!-- Caliper Status Pill -->
-          <div id="caliper-banner" class="floating-pill top-center hidden">
-            Caliper Active — Click 2 points on the mesh to measure distance (ESC to exit)
-          </div>
-
           <!-- Empty Viewer Prompt -->
           <div id="viewer-empty-state" class="empty-overlay hidden">
             <div class="empty-card">
-              <h3>No STL File Loaded Yet</h3>
-              <p>Drag &amp; drop any <code>.stl</code> file from your jeweler onto this window, or click Open .STL.</p>
+              <h3>Drop an Existing .STL to Resize &amp; Prep</h3>
+              <p>Resize any ring <code>.stl</code> to your exact US size without thinning walls, check for undercuts or hollow backs, estimate silver weight, and attach a pouring sprue.</p>
               <div class="empty-actions">
                 <label class="btn btn-primary file-btn">
-                  Browse Local .STL Files
-                  <input id="empty-stl-input" type="file" accept=".stl,.STL" multiple hidden />
+                  Open .STL File
+                  <input id="empty-stl-input" type="file" accept=".stl,.STL" hidden />
                 </label>
                 <button id="load-pattern-into-viewer" class="btn btn-secondary">
                   Load Current Ring Pattern
