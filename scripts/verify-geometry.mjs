@@ -668,27 +668,27 @@ await testAsync(
   }
 );
 
-test('Auto proportional ring sprue sizing targets 75-80% of tapered bottom shank width', () => {
-  const samples = [
-    { w: 5.5, taper: 0 },
-    { w: 5.5, taper: 35 },
-    { w: 2.5, taper: 0 },
-    { w: 8.0, taper: 0 },
-    { w: 10.0, taper: 40 },
-    { w: 14.0, taper: 0 },
-  ];
-  for (const s of samples) {
-    const bottomW = computeBottomShankWidthMm(s.w, s.taper);
-    const sprueD = computeAutoRingSprueDiameterMm(s.w, s.taper);
-    const pct = (sprueD / bottomW) * 100;
-    assert.ok(
-      pct >= 74 && pct <= 82,
-      `Band ${s.w}mm / ${s.taper}% taper -> bottom ${bottomW.toFixed(2)}mm, sprue ${sprueD}mm (${pct.toFixed(1)}%) out of 75-80% target`
-    );
+test('Auto proportional ring sprue sizing caps at <=79% of tapered bottom shank width and max 3.5 mm', () => {
+  // Exhaustive sweep across every 0.25 mm band width (2..14 mm) and every 1% taper (0..55%)
+  for (let w = 2.0; w <= 14.001; w += 0.25) {
+    for (let taper = 0; taper <= 55; taper += 1) {
+      const bottomW = computeBottomShankWidthMm(w, taper);
+      const sprueD = computeAutoRingSprueDiameterMm(w, taper);
+      const displayPct = Math.round((sprueD / bottomW) * 100);
+      if (bottomW >= 1.9) {
+        assert.ok(
+          displayPct <= 79,
+          `Band ${w.toFixed(2)}mm / ${taper}% taper -> bottom ${bottomW.toFixed(2)}mm, sprue ${sprueD}mm (${displayPct}%) exceeded 79% cap`
+        );
+      }
+      assert.ok(sprueD >= 1.5 && sprueD <= 3.5, `Auto sprue ${sprueD}mm out of [1.5, 3.5] range`);
+    }
   }
+  assert.equal(computeAutoRingSprueDiameterMm(5.5, 0), 3.5, 'Standard/wide bands must cap auto sprue at 3.5 mm');
+  assert.equal(computeAutoRingSprueDiameterMm(10.0, 0), 3.5, 'Wide bands must cap auto sprue at 3.5 mm');
   // Tapered bottom shank must produce a strictly narrower auto sprue than untapered
   assert.ok(
-    computeAutoRingSprueDiameterMm(6.0, 35) < computeAutoRingSprueDiameterMm(6.0, 0),
+    computeAutoRingSprueDiameterMm(5.5, 35) < computeAutoRingSprueDiameterMm(5.5, 0),
     'Bottom shank taper must proportionally reduce auto sprue diameter'
   );
 

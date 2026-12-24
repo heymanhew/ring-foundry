@@ -38,12 +38,17 @@ export function computeBottomShankWidthMm(bandWidthMm = 5.5, bottomTaperPct = 0)
 }
 
 /**
- * Recommended jeweler pouring-sprue neck diameter: ~78% of bottom shank width
- * (middle of the 75-80% casting sweet spot), snapped to 0.25 mm steps within [1.5, 11.0] mm.
+ * Recommended jeweler pouring-sprue neck diameter: caps strictly at <= 79% of bottom shank width
+ * (never reaching 80%) and tops out at 3.5 mm (Delft clay / Petrobond ingate sweet spot to prevent
+ * hot spots, wasted metal, and heavy saw cleanup), snapped to 0.25 mm steps within [1.5, 3.5] mm.
  */
 export function computeAutoRingSprueDiameterMm(bandWidthMm = 5.5, bottomTaperPct = 0) {
   const bottomW = computeBottomShankWidthMm(bandWidthMm, bottomTaperPct);
-  return clamp(Math.round(bottomW * 0.78 * 4) / 4, 1.5, 11.0);
+  let d = Math.floor(bottomW * 0.7949 * 4) / 4;
+  while (d > 1.5 && Math.round((d / bottomW) * 100) >= 80) {
+    d -= 0.25;
+  }
+  return clamp(d, 1.5, 3.5);
 }
 
 /**

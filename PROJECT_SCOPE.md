@@ -116,8 +116,6 @@ Here are the exact threads we were actively exploring right before Matt switched
    - Signet drafted lettering minor open edges on multi-letter `AB`.
    - Unify Draft Check shader tolerance (`0.02 mm / 1.5°`) with JS audit (`0.08 mm / 1.2°`).
    - Decide which Dev Mode features (e.g., Letter Pendants, Signet Lettering, Split Crown/Shank, Split Face L/R) are mature enough to promote to `stable`.
-6. **Current Personal Casting Project:**
-   - Matt is making a ring for his nephew! Using the coin trick (a US dime `17.91 mm` Ø sticks out slightly past the edges), we narrowed his nephew's size to roughly **US 7 – 7½** (suggesting printing 2–3 quick PLA sizing bands at `6.5`, `7`, `7.5` before casting silver).
 
 ---
 
@@ -126,4 +124,4 @@ Here are the exact threads we were actively exploring right before Matt switched
 Once you've read this file and checked the workspace (`npm install && npm test`), greet Matt warmly like we're picking right back up at the bench, let him know you're all caught up on Ring Foundry Studio, and ask whether he wants to:
 1. Spin up the local Dev Mode server (`npm run build:dual && node server.mjs`) to finish testing the 7 fonts, auto-welded letters, and single `Letter Scale` slider (or deploy them to live Dev Mode on GitHub Pages),
 2. Add `Pacifico` / `Shrikhand` cursive or wire in the **Auto-Optimal Sprue & Vent Finder**, or
-3. Work on his nephew's ring pattern or another casting test!
+3. Work on another casting / OpenFOAM test!
