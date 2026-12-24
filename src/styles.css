@@ -868,31 +868,6 @@ input[type='range'] {
   background: rgba(227, 82, 82, 0.12);
 }
 
-/* Caliper box */
-.caliper-box {
-  margin-top: 8px;
-  padding: 8px;
-  border-radius: 7px;
-  background: var(--bg);
-  border: 1px solid var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.caliper-box span {
-  display: block;
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.caliper-box strong {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  color: var(--accent-strong);
-}
-
 .bore-banner {
   padding: 9px 10px;
   border-radius: 8px;

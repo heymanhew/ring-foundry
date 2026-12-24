@@ -15,7 +15,8 @@ All notable changes to **Ring Foundry Studio** are documented in this file.
 ## v2.1.4 (`stable` — Live Release)
 
 ### Changed
-- **Beginner-Focused Straight Cylinder Sprue (Stable):** Removed the multi-style sprue dropdown across Ring Creator, Pendant Creator, and STL Inspector in Stable so beginners have one clean, reliable **Straight Cylinder** pouring sprue with zero decision paralysis.
+- **Rebranded & Slimmed "STL Resizer":** Focused the third tab strictly on sand-casting tools slicers don't have—**US Ring Resizing without thinning walls**, **Cross-Section hollow-back check**, **1-click Lay Flat (Z)**, **Draft Check / Flask Fit / Silver Weight**, and **Pouring Sprue attachment**—removing slicer-redundant clutter (multi-file queue, 2-point caliper, uniform % scale, and manual 90° rotate buttons).
+- **Beginner-Focused Straight Cylinder Sprue (Stable):** Removed the multi-style sprue dropdown across Ring Creator, Pendant Creator, and STL Resizer in Stable so beginners have one clean, reliable **Straight Cylinder** pouring sprue with zero decision paralysis.
 - **Redesigned Sand-Casting Fishtail (Dev Mode):** Replaced the old hourglass fan, Flared Bell, Tapered Cone, and Y-Branch options in Dev Mode with a clean 2-option lineup (**Straight Cylinder** + redesigned straight-stem **Flat Fan / Fishtail** with `≥ 1.5 mm` minimum gate thickness).
 
 ## v2.1.3 (`stable`)
