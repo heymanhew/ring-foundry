@@ -136,12 +136,10 @@ const state = {
     showFlask: true,
   },
 
-  // STL Viewer files & tools
+  // STL Resizer & Sand-Casting Prep
   viewer: {
-    files: [], // { id, name, geometry, sizeBytes, boreInfo }
+    files: [], // single active STL: { id, name, geometry, sizeBytes, boreInfo, existingSprue }
     activeFileId: null,
-    scaleMode: 'deform', // 'deform' | 'percent'
-    scaleFactor: 1.0,
     deform: {
       forcedBoreAxis: 'auto', // 'auto' | 'z' | 'y' | 'x'
       showBoreGuide: true,
@@ -166,9 +164,6 @@ const state = {
     includeVents: false,
     clipAxis: 'off', // 'off' | 'x' | 'y' | 'z'
     clipFraction: 0.5,
-    caliperActive: false,
-    caliperPoints: [], // world Vector3[]
-    lastCaliperMm: null,
   },
 
   // Viewport display state
@@ -193,7 +188,6 @@ const els = {
   tabCreator: $('tab-creator'),
   tabPendant: $('tab-pendant'),
   tabViewer: $('tab-viewer'),
-  loadedCountBadge: $('loaded-count-badge'),
   panelCreator: $('panel-creator'),
   panelPendant: $('panel-pendant'),
   panelViewer: $('panel-viewer'),
@@ -300,26 +294,15 @@ const els = {
   pendantToViewerBtn: $('pendant-to-viewer-btn'),
   pendantFilenamePreview: $('pendant-filename-preview'),
 
-  // Viewer inputs
+  // STL Resizer & Prep inputs
   stlDropBox: $('stl-drop-box'),
   stlFileList: $('stl-file-list'),
-  caliperToggleBtn: $('caliper-toggle-btn'),
-  caliperResult: $('caliper-result'),
-  caliperDistMm: $('caliper-dist-mm'),
-  caliperUsSize: $('caliper-us-size'),
-  caliperClearBtn: $('caliper-clear-btn'),
-  caliperBanner: $('caliper-banner'),
   clipAxisGroup: $('clip-axis-group'),
   clipSliderWrap: $('clip-slider-wrap'),
   clipSlider: $('clip-slider'),
   clipVal: $('clip-val'),
-  viewerRotateGroup: $('viewer-rotate-group'),
   viewerLayFlatBtn: $('viewer-lay-flat-btn'),
-  viewerStandUpBtn: $('viewer-stand-up-btn'),
   viewerResetAdjBtn: $('viewer-reset-adj-btn'),
-  scaleModeGroup: $('scale-mode-group'),
-  scaleDeformPanel: $('scale-deform-panel'),
-  scalePercentPanel: $('scale-percent-panel'),
   boreDetectedVal: $('bore-detected-val'),
   boreAxisGroup: $('bore-axis-group'),
   showBoreGuide: $('show-bore-guide'),
@@ -338,8 +321,6 @@ const els = {
   deformComfortVal: $('deform-comfort-val'),
   deformDraftDeg: $('deform-draft-deg'),
   deformDraftVal: $('deform-draft-val'),
-  viewerScaleSlider: $('viewer-scale-slider'),
-  viewerScaleVal: $('viewer-scale-val'),
   viewerSprueDetectedBanner: $('viewer-sprue-detected-banner'),
   viewerSprueDetectedMsg: $('viewer-sprue-detected-msg'),
   viewerSprueOverride: $('viewer-sprue-override'),
@@ -624,10 +605,6 @@ const partingPlaneMesh = new THREE.Mesh(partingPlaneGeo, partingPlaneMat);
 partingPlaneMesh.visible = false;
 displayGroup.add(partingPlaneMesh);
 
-// Caliper Visuals (in world space)
-const caliperGroup = new THREE.Group();
-scene.add(caliperGroup);
-
 // Materials
 const standardMaterials = {
   flat: new THREE.MeshStandardMaterial({
@@ -754,9 +731,22 @@ function rebuildViewerWorkingGeometry() {
     viewerWorkingGeometry = null;
   }
   const f = getActiveViewerFile();
-  if (!f || state.viewer.scaleMode !== 'deform') return;
+  if (!f) return;
 
   const d = state.viewer.deform;
+  const untouched =
+    !d.sizeTouched &&
+    d.shrinkPct === 0 &&
+    d.widthScalePct === 100 &&
+    d.wallDeltaMm === 0 &&
+    d.bottomTaperPct === 0 &&
+    d.comfortFitMm === 0 &&
+    d.draftDeg === 0;
+  if (untouched) {
+    viewerWorkingGeometry = f.geometry.clone();
+    return;
+  }
+
   const targetInnerDiamMm = getEffectiveTargetInnerDiamMm(f.boreInfo);
   viewerWorkingGeometry = deformRingGeometry(f.geometry, f.boreInfo, {
     targetInnerDiamMm,
@@ -778,11 +768,8 @@ function getActiveGeometryAndScale() {
   }
   const f = getActiveViewerFile();
   if (!f) return { geometry: null, scale: 1.0 };
-  if (state.viewer.scaleMode === 'deform') {
-    if (!viewerWorkingGeometry) rebuildViewerWorkingGeometry();
-    return { geometry: viewerWorkingGeometry || f.geometry, scale: 1.0 };
-  }
-  return { geometry: f.geometry, scale: state.viewer.scaleFactor };
+  if (!viewerWorkingGeometry) rebuildViewerWorkingGeometry();
+  return { geometry: viewerWorkingGeometry || f.geometry, scale: 1.0 };
 }
 
 function updateDisplayMesh(fitCamera = false) {
@@ -876,8 +863,8 @@ function updateDisplayMesh(fitCamera = false) {
     modelGroup.add(wireframeOverlay);
   }
 
-  // Bore Alignment Ring overlay in Viewer Ring-Sliders mode
-  if (state.mode === 'viewer' && state.viewer.scaleMode === 'deform' && state.viewer.deform.showBoreGuide) {
+  // Bore Alignment Ring overlay in STL Resizer
+  if (state.mode === 'viewer' && state.viewer.deform.showBoreGuide) {
     const f = getActiveViewerFile();
     if (f?.boreInfo) {
       const center = geometry.userData.boreCenter || f.boreInfo.center;
@@ -1276,7 +1263,7 @@ function rebuildPendant(fitCamera = false) {
 }
 
 // ---------------------------------------------------------------------------
-// STL Viewer & Inspector Logic
+// STL Resizer & Sand-Casting Prep Logic
 // ---------------------------------------------------------------------------
 let nextFileId = 1;
 
@@ -1284,20 +1271,26 @@ async function loadStlFiles(fileList) {
   const arr = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith('.stl'));
   if (!arr.length) return;
 
-  for (const file of arr) {
-    try {
-      const buffer = await file.arrayBuffer();
-      addStlBuffer(file.name, buffer, file.size);
-    } catch (err) {
-      console.error('Failed to parse STL:', file.name, err);
-      alert(`Could not read "${file.name}": ${err.message}`);
-    }
+  // Single active STL workflow — load the dropped/selected STL
+  const file = arr[0];
+  try {
+    const buffer = await file.arrayBuffer();
+    addStlBuffer(file.name, buffer, file.size);
+  } catch (err) {
+    console.error('Failed to parse STL:', file.name, err);
+    alert(`Could not read "${file.name}": ${err.message}`);
+    return;
   }
 
   setMode('viewer');
 }
 
 function addStlBuffer(name, arrayBuffer, sizeBytes = arrayBuffer.byteLength) {
+  for (const old of state.viewer.files) {
+    old.geometry.dispose();
+  }
+  state.viewer.files = [];
+
   const geometry = parseStlArrayBuffer(arrayBuffer);
   const boreInfo = detectRingBore(geometry, 'auto');
   const existingSprue = detectExistingSprue(geometry, boreInfo);
@@ -1305,18 +1298,7 @@ function addStlBuffer(name, arrayBuffer, sizeBytes = arrayBuffer.byteLength) {
   state.viewer.files.push({ id, name, geometry, sizeBytes, boreInfo, existingSprue });
   state.viewer.activeFileId = id;
   resetViewerAdjustments();
-  clearCaliper();
   renderFileList();
-}
-
-function selectViewerFile(id) {
-  state.viewer.activeFileId = id;
-  resetViewerAdjustments();
-  clearCaliper();
-  renderFileList();
-  if (state.mode === 'viewer') {
-    updateDisplayMesh(true);
-  }
 }
 
 function removeViewerFile(id) {
@@ -1326,9 +1308,8 @@ function removeViewerFile(id) {
   state.viewer.files.splice(idx, 1);
 
   if (state.viewer.activeFileId === id) {
-    state.viewer.activeFileId = state.viewer.files[0]?.id || null;
+    state.viewer.activeFileId = null;
     resetViewerAdjustments();
-    clearCaliper();
   }
   renderFileList();
   if (state.mode === 'viewer') {
@@ -1338,14 +1319,16 @@ function removeViewerFile(id) {
 
 function renderFileList() {
   const count = state.viewer.files.length;
-  els.loadedCountBadge.textContent = String(count);
-  els.loadedCountBadge.classList.toggle('hidden', count === 0);
+  els.stlDropBox.classList.toggle('hidden', count > 0);
   els.viewerExportBtn.disabled = !state.viewer.activeFileId;
+  if (state.mode === 'viewer') {
+    els.headerExportBtn.disabled = !state.viewer.activeFileId;
+  }
 
   els.stlFileList.innerHTML = '';
   for (const item of state.viewer.files) {
     const li = document.createElement('li');
-    li.className = `file-item${item.id === state.viewer.activeFileId ? ' active' : ''}`;
+    li.className = 'file-item active';
 
     const left = document.createElement('div');
     left.style.minWidth = '0';
@@ -1365,7 +1348,7 @@ function renderFileList() {
     const rmBtn = document.createElement('button');
     rmBtn.type = 'button';
     rmBtn.className = 'file-remove-btn';
-    rmBtn.title = 'Remove from list';
+    rmBtn.title = 'Clear loaded STL';
     rmBtn.textContent = '×';
     rmBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1373,7 +1356,6 @@ function renderFileList() {
     });
 
     li.append(left, rmBtn);
-    li.addEventListener('click', () => selectViewerFile(item.id));
     els.stlFileList.appendChild(li);
   }
 }
@@ -1429,16 +1411,12 @@ function rotateActiveViewerFile(rotFn) {
   }
   setPullAxisUI(pickBestPullAxisForViewerFile(f));
   syncViewerSprueLock();
-  clearCaliper();
   rebuildViewerWorkingGeometry();
   updateViewerAdjustReadouts();
   updateDisplayMesh(false);
 }
 
 function resetViewerAdjustments() {
-  state.viewer.scaleFactor = 1.0;
-  els.viewerScaleSlider.value = '100';
-
   const f = getActiveViewerFile();
   const d = state.viewer.deform;
   state.viewer.overrideSprueLock = false;
@@ -1507,9 +1485,6 @@ function clampUsSize(us) {
 }
 
 function updateViewerAdjustReadouts() {
-  const pct = state.viewer.scaleFactor * 100;
-  els.viewerScaleVal.textContent = `${pct.toFixed(1)}%`;
-
   const f = getActiveViewerFile();
   const d = state.viewer.deform;
 
@@ -1543,93 +1518,6 @@ function updateViewerAdjustReadouts() {
   els.deformComfortVal.textContent = `${d.comfortFitMm.toFixed(2)} mm`;
   els.deformDraftVal.textContent = `${d.draftDeg.toFixed(1)}°`;
 }
-
-// ---------------------------------------------------------------------------
-// 2-Point Caliper Tool
-// ---------------------------------------------------------------------------
-const raycaster = new THREE.Raycaster();
-const pointerNdc = new THREE.Vector2();
-let pointerDownPos = null;
-
-function setCaliperActive(active) {
-  state.viewer.caliperActive = active;
-  els.caliperToggleBtn.textContent = active ? 'Disable Caliper' : 'Enable Caliper';
-  els.caliperToggleBtn.classList.toggle('btn-primary', active);
-  els.caliperToggleBtn.classList.toggle('btn-secondary', !active);
-  els.caliperBanner.classList.toggle('hidden', !active);
-  els.viewport.style.cursor = active ? 'crosshair' : 'default';
-}
-
-function clearCaliper() {
-  state.viewer.caliperPoints = [];
-  state.viewer.lastCaliperMm = null;
-  while (caliperGroup.children.length) {
-    const child = caliperGroup.children.pop();
-    child.geometry?.dispose();
-    child.material?.dispose();
-  }
-  els.caliperResult.classList.add('hidden');
-}
-
-function addCaliperPoint(worldPoint) {
-  if (state.viewer.caliperPoints.length >= 2) {
-    clearCaliper();
-  }
-  state.viewer.caliperPoints.push(worldPoint.clone());
-
-  const dotGeo = new THREE.SphereGeometry(0.45, 16, 16);
-  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffc857, depthTest: false });
-  const dot = new THREE.Mesh(dotGeo, dotMat);
-  dot.position.copy(worldPoint);
-  dot.renderOrder = 999;
-  caliperGroup.add(dot);
-
-  if (state.viewer.caliperPoints.length === 2) {
-    const [p1, p2] = state.viewer.caliperPoints;
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-    const lineMat = new THREE.LineBasicMaterial({ color: 0xffc857, depthTest: false });
-    const line = new THREE.Line(lineGeo, lineMat);
-    line.renderOrder = 998;
-    caliperGroup.add(line);
-
-    const distMm = p1.distanceTo(p2);
-    state.viewer.lastCaliperMm = distMm;
-    els.caliperDistMm.textContent = `${distMm.toFixed(2)} mm`;
-
-    if (distMm >= 12.5 && distMm <= 26.0) {
-      const approxUs = diameterMmToUsSize(distMm);
-      els.caliperUsSize.textContent = `US ${formatUsSize(approxUs)}`;
-    } else {
-      els.caliperUsSize.textContent = 'n/a';
-    }
-    els.caliperResult.classList.remove('hidden');
-  }
-}
-
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  pointerDownPos = { x: e.clientX, y: e.clientY };
-});
-
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!state.viewer.caliperActive || !activeMesh || !pointerDownPos) return;
-  const move = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-  if (move > 4) return; // user was orbiting
-
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointerNdc, camera);
-  const hits = raycaster.intersectObject(activeMesh, false);
-  if (hits.length > 0) {
-    addCaliperPoint(hits[0].point);
-  }
-});
-
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.viewer.caliperActive) {
-    setCaliperActive(false);
-  }
-});
 
 // ---------------------------------------------------------------------------
 // Metrics, Weight Calculator & Foundry Checklist
@@ -1729,7 +1617,7 @@ function updateMetricsUI(geometry, scale) {
     sprueVolCm3 = geometry.userData.sprueVolumeCm3 || 0;
   } else {
     pieceVolCm3 = stats.volumeCm3;
-    if (state.mode === 'viewer' && state.viewer.scaleMode === 'deform' && state.viewer.deform.shrinkPct > 0) {
+    if (state.mode === 'viewer' && state.viewer.deform.shrinkPct > 0) {
       const sm = shrinkageScaleFactor(state.viewer.deform.shrinkPct);
       pieceVolCm3 = stats.volumeCm3 / sm;
     }
@@ -1959,17 +1847,17 @@ function updateMetricsUI(geometry, scale) {
     });
     checks.push({
       cls: 'tip',
-      text: 'Tip: Use Cross-Section Slicer (Inspection Tools → Z/Y/X) to slice the STL open and confirm it is solid inside — some jeweler files have hollowed-out backs or thin walls (< 1.5 mm) made for lost-wax casting.',
+      text: 'Tip: Use Cross-Section Slicer (Sand-Casting Prep → Z/Y/X) to slice the STL open and confirm it is solid inside — many downloaded files have hollowed-out backs made for lost-wax casting.',
     });
     if (Math.max(stats.sizeX, stats.sizeY, stats.sizeZ) > 90) {
       checks.push({
         cls: 'warn',
-        text: 'Model exceeds 90 mm — check if it was exported in inches/meters or verify scale before slicing.',
+        text: 'Model exceeds 90 mm — check if it was exported in inches/meters before printing.',
       });
     } else if (Math.max(stats.sizeX, stats.sizeY, stats.sizeZ) < 5) {
       checks.push({
         cls: 'warn',
-        text: 'Model is smaller than 5 mm — it may have been exported in cm or inches (try 2540% for inches → mm).',
+        text: 'Model is smaller than 5 mm — it may have been exported in cm or inches instead of millimeters.',
       });
     } else {
       checks.push({
@@ -2003,11 +1891,6 @@ function setMode(mode) {
   els.panelCreator.classList.toggle('hidden', !isCreator);
   els.panelPendant.classList.toggle('hidden', !isPendant);
   els.panelViewer.classList.toggle('hidden', !isViewer);
-
-  if (!isViewer && state.viewer.caliperActive) {
-    setCaliperActive(false);
-  }
-  clearCaliper();
 
   if (isPendant && !pendantGeometry) {
     rebuildPendant(false);
@@ -2092,17 +1975,13 @@ async function exportActiveStl(bypassSprueAlert = false) {
       const f = getActiveViewerFile();
       const baseName = (f?.name || 'model.stl').replace(/\.stl$/i, '');
       let modTag = '';
-      if (state.viewer.scaleMode === 'percent') {
-        if (Math.abs(scale - 1) > 0.0005) modTag += `-scale${(scale * 100).toFixed(1)}pct`;
-      } else {
-        const d = state.viewer.deform;
-        if (d.sizeTouched) modTag += `-US${d.targetUsSize}`;
-        if (d.shrinkPct > 0) modTag += `-shrink${d.shrinkPct.toFixed(1)}pct`;
-        if (d.widthScalePct !== 100) modTag += `-w${d.widthScalePct}pct`;
-        if (Math.abs(d.wallDeltaMm) > 0.01) modTag += `-wall${d.wallDeltaMm > 0 ? '+' : ''}${d.wallDeltaMm.toFixed(2)}`;
-        if (d.bottomTaperPct > 0) modTag += `-taper${d.bottomTaperPct}pct`;
-        if (d.draftDeg > 0) modTag += `-draft${d.draftDeg}deg`;
-      }
+      const d = state.viewer.deform;
+      if (d.sizeTouched) modTag += `-US${d.targetUsSize}`;
+      if (d.shrinkPct > 0) modTag += `-shrink${d.shrinkPct.toFixed(1)}pct`;
+      if (d.widthScalePct !== 100) modTag += `-w${d.widthScalePct}pct`;
+      if (Math.abs(d.wallDeltaMm) > 0.01) modTag += `-wall${d.wallDeltaMm > 0 ? '+' : ''}${d.wallDeltaMm.toFixed(2)}`;
+      if (d.bottomTaperPct > 0) modTag += `-taper${d.bottomTaperPct}pct`;
+      if (d.draftDeg > 0) modTag += `-draft${d.draftDeg}deg`;
       const sprueTag = state.viewer.includeSprue
         ? `-sprue-${state.viewer.sprueStyle}${state.viewer.includeVents ? '-vents' : ''}`
         : '';
@@ -2405,7 +2284,7 @@ function initUi() {
   let lastTapPos = null;
   let touchStartPos = null;
   renderer.domElement.addEventListener('dblclick', () => {
-    if (!state.viewer.caliperActive) fitCameraToActiveMesh('iso');
+    fitCameraToActiveMesh('iso');
   });
   renderer.domElement.addEventListener(
     'touchstart',
@@ -2421,7 +2300,7 @@ function initUi() {
   renderer.domElement.addEventListener(
     'touchend',
     (e) => {
-      if (state.viewer.caliperActive || e.touches.length > 0 || e.changedTouches.length !== 1 || !touchStartPos) {
+      if (e.touches.length > 0 || e.changedTouches.length !== 1 || !touchStartPos) {
         return;
       }
       const t = e.changedTouches[0];
@@ -2854,12 +2733,7 @@ function initUi() {
     if (geometry) updateMetricsUI(geometry, scale);
   });
 
-  // Viewer Inspection Tools
-  els.caliperToggleBtn.addEventListener('click', () => {
-    setCaliperActive(!state.viewer.caliperActive);
-  });
-  els.caliperClearBtn.addEventListener('click', clearCaliper);
-
+  // STL Resizer & Sand-Casting Prep Controls
   els.clipAxisGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-axis]');
     if (!btn) return;
@@ -2878,18 +2752,6 @@ function initUi() {
     updateClippingPlane();
   });
 
-  // Viewer Model Rotation (90° steps + Lay Flat / Stand Upright)
-  els.viewerRotateGroup.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-rot]');
-    if (!btn) return;
-    const ax = btn.dataset.rot;
-    rotateActiveViewerFile((geo) => {
-      if (ax === 'x') geo.rotateX(Math.PI / 2);
-      else if (ax === 'y') geo.rotateY(Math.PI / 2);
-      else geo.rotateZ(Math.PI / 2);
-    });
-  });
-
   els.viewerLayFlatBtn.addEventListener('click', () => {
     const f = getActiveViewerFile();
     if (!f) return;
@@ -2901,18 +2763,7 @@ function initUi() {
     });
   });
 
-  els.viewerStandUpBtn.addEventListener('click', () => {
-    const f = getActiveViewerFile();
-    if (!f) return;
-    const bore = f.boreInfo?.boreAxis || 'z';
-    if (bore === 'y') return;
-    rotateActiveViewerFile((geo) => {
-      if (bore === 'z') geo.rotateX(Math.PI / 2);
-      else if (bore === 'x') geo.rotateZ(Math.PI / 2);
-    });
-  });
-
-  // Viewer Ring-Aware Adjustment & Uniform Scale Controls
+  // Ring Resizer Controls
   const applyViewerDeformUpdate = () => {
     rebuildViewerWorkingGeometry();
     updateViewerAdjustReadouts();
@@ -2921,23 +2772,6 @@ function initUi() {
 
   els.viewerResetAdjBtn.addEventListener('click', () => {
     resetViewerAdjustments();
-    if (state.mode === 'viewer') updateDisplayMesh(false);
-  });
-
-  els.scaleModeGroup.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-smode]');
-    if (!btn) return;
-    state.viewer.scaleMode = btn.dataset.smode;
-    for (const b of els.scaleModeGroup.querySelectorAll('.seg-btn')) {
-      b.classList.toggle('active', b === btn);
-    }
-    const isDeform = state.viewer.scaleMode === 'deform';
-    els.scaleDeformPanel.classList.toggle('hidden', !isDeform);
-    els.scalePercentPanel.classList.toggle('hidden', isDeform);
-    if (isDeform) {
-      rebuildViewerWorkingGeometry();
-    }
-    updateViewerAdjustReadouts();
     if (state.mode === 'viewer') updateDisplayMesh(false);
   });
 
@@ -3015,22 +2849,6 @@ function initUi() {
   els.deformDraftDeg.addEventListener('input', () => {
     state.viewer.deform.draftDeg = parseFloat(els.deformDraftDeg.value);
     applyViewerDeformUpdate();
-  });
-
-  els.viewerScaleSlider.addEventListener('input', () => {
-    state.viewer.scaleFactor = parseFloat(els.viewerScaleSlider.value) / 100;
-    updateViewerAdjustReadouts();
-    if (state.mode === 'viewer') updateDisplayMesh(false);
-  });
-
-  document.querySelectorAll('[data-quick-scale]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const pct = parseFloat(btn.dataset.quickScale);
-      els.viewerScaleSlider.value = String(pct);
-      state.viewer.scaleFactor = pct / 100;
-      updateViewerAdjustReadouts();
-      if (state.mode === 'viewer') updateDisplayMesh(false);
-    });
   });
 
   // Viewer Attached Sprue & Vents
