@@ -762,14 +762,12 @@ function buildLoftedTube({
  * Builds a styled watertight pouring sprue in any frame (uAxis, dirIn, wAxis).
  *
  * Styles:
- *  - 'bell'    : Flared Bell / Fan (Jeweler style) — wide trumpet pouring cup, graceful waisted neck,
- *                and elliptical wide-fan gate that hugs the curved ring shank while staying slim across band width.
- *  - 'cone'    : Tapered Cone — straight conical frustum from pour cup to gate.
- *  - 'fan'     : Flat Fan / Fishtail — flared ribbon gate that stays thin across band width for easy cleanup.
- *  - 'ybranch' : Y-Branch Dual Feed — shared flared pouring cup splitting into two smooth feeder branches.
+ *  - 'cylinder' : Straight Cylinder (Default) — uniform non-tapered round stem; packs cleanly in Delft clay / Petrobond.
+ *  - 'fan'      : Flat Fan / Fishtail — straight round stem flaring smoothly into a slim ribbon gate (>= 1.5 mm thick)
+ *                 that spreads metal gently along the band while sawing/filing off fast.
  */
 function buildStyledSprue({
-  style = 'bell',
+  style = 'cylinder',
   contactPoint,
   outDir,
   uAxis,
@@ -800,7 +798,6 @@ function buildStyledSprue({
   const baseCenter = contactPoint.clone().addScaledVector(dirIn, -sprueLengthMm);
 
   // Shank-hugging arc function: curves gate edges upward along the circular outer contour of the ring
-  // AND follows the ring cross-section drop across band width (e.g. Knife Edge V-walls, Half-Round dome).
   const R = Math.max(6.0, ringOuterRadiusMm);
   const hugArc = (uLocal) => {
     const uClamped = Math.min(Math.abs(uLocal), R * 0.72);
@@ -809,46 +806,11 @@ function buildStyledSprue({
   const topArch = (arcScale) => (uLocal, wLocal = 0) =>
     hugArc(uLocal) * arcScale + (evalProfileArchW ? evalProfileArchW(wLocal) : 0);
 
-  if (style === 'cylinder') {
-    // Non-tapered solid straight cylinder sprue with shank-hugging gate cap
-    return buildLoftedTube({
-      baseCenter,
-      uAxis: u,
-      dirIn,
-      wAxis: w,
-      totalLength: totalLen,
-      evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
-      evalTopArch: topArch(0.92),
-      halfOnly,
-      lengthSteps: 12,
-      radialSteps: 36,
-    });
-  }
-
-  if (style === 'cone') {
-    const rBase = rNeck * 1.7;
-    const rGate = rNeck;
-    return buildLoftedTube({
-      baseCenter,
-      uAxis: u,
-      dirIn,
-      wAxis: w,
-      totalLength: totalLen,
-      evalCrossSection: (t) => {
-        const r = rBase * (1 - t) + rGate * t;
-        return { rx: r, rz: r, uOffset: 0 };
-      },
-      evalTopArch: topArch(0.92),
-      halfOnly,
-      lengthSteps: 14,
-      radialSteps: 36,
-    });
-  }
-
   if (style === 'fan') {
-    const rBase = rNeck * 1.95;
-    const rGateU = rNeck * 2.35;
-    const rGateW = Math.min(rNeck * 0.62, maxBandHalfWidthMm * 0.72);
+    // Sand-casting Fishtail: straight round stem (no pinched waist / no bulbous cup)
+    // transitioning smoothly over t = 0.42..0.96 into a slim ribbon gate (>= 1.5 mm thick)
+    const rGateU = Math.min(rNeck * 1.65, R * 0.55);
+    const rGateW = Math.min(Math.max(0.75, rNeck * 0.60), maxBandHalfWidthMm * 0.72);
     return buildLoftedTube({
       baseCenter,
       uAxis: u,
@@ -856,107 +818,30 @@ function buildStyledSprue({
       wAxis: w,
       totalLength: totalLen,
       evalCrossSection: (t) => {
-        // Concave base flare (0..0.34), narrow waist, then flat fishtail fan (0.48..1.0)
-        const baseFlare = Math.pow(1 - smoothstep(0.0, 0.36, t), 2.1);
-        const fanFlare = smoothstep(0.45, 0.96, t);
-        const rx = rNeck + (rBase - rNeck) * baseFlare + (rGateU - rNeck) * fanFlare;
-        const rz = rNeck + (rBase - rNeck) * baseFlare + (rGateW - rNeck) * fanFlare;
+        const fan = smoothstep(0.42, 0.96, t);
+        const rx = rNeck + (rGateU - rNeck) * fan;
+        const rz = rNeck + (rGateW - rNeck) * fan;
         return { rx, rz, uOffset: 0 };
       },
       evalTopArch: topArch(0.92),
       halfOnly,
       lengthSteps: 28,
-      radialSteps: 40,
+      radialSteps: 44,
     });
   }
 
-  if (style === 'ybranch') {
-    // Shared flared pouring stem (t in 0..0.46) + two curved feeder branches reaching ±spread into ring shoulders
-    const rBase = rNeck * 2.15;
-    const splitFrac = 0.44;
-    const stemLen = totalLen * (splitFrac + 0.06);
-    const stem = buildLoftedTube({
-      baseCenter,
-      uAxis: u,
-      dirIn,
-      wAxis: w,
-      totalLength: stemLen,
-      evalCrossSection: (t) => {
-        const flare = Math.pow(1 - smoothstep(0.0, 0.72, t), 2.1);
-        const r = rNeck * 1.05 + (rBase - rNeck * 1.05) * flare;
-        return { rx: r, rz: r, uOffset: 0 };
-      },
-      evalTopArch: null,
-      halfOnly,
-      lengthSteps: 16,
-      radialSteps: 36,
-    });
-
-    const branchOrigin = baseCenter.clone().addScaledVector(dirIn, totalLen * (splitFrac - 0.04));
-    const branchLen = totalLen * (1 - splitFrac + 0.04) - embedMm * 0.15;
-    const spreadU = Math.min(R * 0.56, Math.max(rNeck * 2.8, 5.5));
-    const rArm = Math.max(0.95, rNeck * 0.78);
-    const rArmW = Math.min(rArm, maxBandHalfWidthMm * 0.88);
-
-    const parts = [stem];
-    for (const sign of [-1, 1]) {
-      const arm = buildLoftedTube({
-        baseCenter: branchOrigin,
-        uAxis: u,
-        dirIn,
-        wAxis: w,
-        totalLength: branchLen,
-        evalCrossSection: (t) => {
-          const s = smoothstep(0.0, 1.0, t);
-          // Slight flare right where arm meets the ring shank
-          const tipFlare = smoothstep(0.75, 1.0, t) * 0.25;
-          return {
-            rx: rArm * (1.05 - 0.1 * t + tipFlare),
-            rz: rArmW * (1.0 - 0.05 * t),
-            uOffset: sign * spreadU * s,
-          };
-        },
-        evalTopArch: topArch(1.0),
-        halfOnly,
-        lengthSteps: 22,
-        radialSteps: 28,
-      });
-      parts.push(arm);
-    }
-
-    const merged = mergeGeometries(parts);
-    parts.forEach((p) => p.dispose());
-    return merged;
-  }
-
-  // Default: 'bell' — Flared Bell / Fan (Jeweler style from reference photos)
-  // Wide concave trumpet pouring cup -> graceful waisted neck -> wide elliptical shank-hugging gate
-  const rBase = rNeck * 2.35;
-  const rGateU = Math.min(rNeck * 2.2, R * 0.68);
-  const rGateW = Math.min(rNeck * 1.12, maxBandHalfWidthMm * 0.94);
-
+  // Default: 'cylinder' — Non-tapered solid straight cylinder sprue with shank-hugging gate cap
   return buildLoftedTube({
     baseCenter,
     uAxis: u,
     dirIn,
     wAxis: w,
     totalLength: totalLen,
-    evalCrossSection: (t) => {
-      // Bottom trumpet pouring cup (t = 0 -> 0.42)
-      const baseBell = Math.pow(1 - smoothstep(0.0, 0.44, t), 2.35);
-      // Upper shank-hugging fan flare (t = 0.52 -> 1.0)
-      const upperBell = smoothstep(0.50, 0.96, t);
-      const upperCurve = Math.pow(upperBell, 1.15);
-
-      const rx = rNeck + (rBase - rNeck) * baseBell + (rGateU - rNeck) * upperCurve;
-      // Across band width (Photo 1): smooth circular cup at base, stays sleek & slender at shank
-      const rz = rNeck + (rBase - rNeck) * baseBell + (rGateW - rNeck) * upperCurve;
-      return { rx, rz, uOffset: 0 };
-    },
-    evalTopArch: topArch(0.95),
+    evalCrossSection: () => ({ rx: rNeck, rz: rNeck, uOffset: 0 }),
+    evalTopArch: topArch(0.92),
     halfOnly,
-    lengthSteps: 34,
-    radialSteps: 44,
+    lengthSteps: 12,
+    radialSteps: 36,
   });
 }
 
@@ -1008,12 +893,8 @@ function buildSprueGeometry(params, ringGeo, forceHalfOnly = null) {
   const rNeck = sprueDiameterMm * 0.5;
   const gateHalfW =
     sprueStyle === 'fan'
-      ? Math.min(rNeck * 0.62, halfW * 0.72)
-      : sprueStyle === 'ybranch'
-        ? Math.min(Math.max(0.95, rNeck * 0.78), halfW * 0.88)
-        : sprueStyle === 'bell'
-          ? Math.min(rNeck * 1.12, halfW * 0.94)
-          : rNeck;
+      ? Math.min(Math.max(0.75, rNeck * 0.60), halfW * 0.72)
+      : rNeck;
   const sEdge = clamp(gateHalfW / Math.max(0.5, halfW), 0, 0.96);
   const edgeRadii = evalRadii(sEdge);
   const profileDrop = Math.max(0, rOutCenter - edgeRadii.rOut);

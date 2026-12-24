@@ -225,10 +225,10 @@ test('All 7 signet bezel shapes (0 bad directed edges & clean sand release)', ()
 });
 
 // ---------------------------------------------------------------------------
-// 3. All 5 Sprue Styles (Watertightness & STL Round-Trip)
+// 3. Sand-Casting Sprue Styles (Straight Cylinder + Redesigned Fishtail)
 // ---------------------------------------------------------------------------
-test('Sprue styles (cylinder, bell, cone, fan) across full & split modes (0 bad directed edges)', () => {
-  for (const style of ['cylinder', 'bell', 'cone', 'fan']) {
+test('Sprue styles (cylinder, fan) across full & split modes (0 bad directed edges)', () => {
+  for (const style of ['cylinder', 'fan']) {
     for (const mode of ['full', 'split_half', 'split_pair']) {
       const g = generateRingPatternGeometry({
         ...RING_BASE,
@@ -238,21 +238,28 @@ test('Sprue styles (cylinder, bell, cone, fan) across full & split modes (0 bad 
         sprueDiameterMm: 3.5,
         sprueLengthMm: 14.0,
       });
-      inspectMesh(g, { checkDirected: true, checkRoundTrip: mode === 'full' && style === 'cylinder' });
+      inspectMesh(g, { checkDirected: true, checkRoundTrip: mode === 'full' });
       g.dispose();
     }
   }
 });
 
-test('Y-branch sprue generates positive outward volume and clean STL round-trip', () => {
-  const g = generateRingPatternGeometry({
-    ...RING_BASE,
-    patternMode: 'full',
-    includeSprue: true,
-    sprueStyle: 'ybranch',
-  });
-  inspectMesh(g, { checkDirected: false, checkRoundTrip: true });
-  g.dispose();
+test('Redesigned Flat Fan / Fishtail sprue has <=0.5% undercut across Comfort & Knife Edge', () => {
+  for (const profile of ['comfort', 'knife', 'halfround', 'flat']) {
+    const g = generateRingPatternGeometry({
+      ...RING_BASE,
+      profile,
+      patternMode: 'full',
+      includeSprue: true,
+      sprueStyle: 'fan',
+      sprueDiameterMm: 3.5,
+      sprueLengthMm: 14.0,
+    });
+    inspectMesh(g, { checkDirected: true, checkRoundTrip: profile === 'knife' });
+    const uc = auditMeshUndercuts(g, { pullAxis: 'z', singleSided: false });
+    assert.ok(uc.undercutPct <= 0.5, `Fishtail on ${profile} undercut ${uc.undercutPct.toFixed(2)}%`);
+    g.dispose();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -580,7 +587,7 @@ function countStlShellsAndDefects(geo) {
 // 9. Manifold-3D Boolean Union (Single Watertight Shell, 0 Intersections/Defects)
 // ---------------------------------------------------------------------------
 await testAsync(
-  'Manifold-3D boolean union fuses rings, Y-branch+vents, pendants & welded letters cleanly (0 open/dup edges)',
+  'Manifold-3D boolean union fuses cylinder & fishtail rings, vents, pendants & welded letters cleanly (0 open/dup edges)',
   async () => {
     const cases = [
       {
@@ -595,14 +602,24 @@ await testAsync(
         }),
       },
       {
-        label: 'comfort + ybranch + vents',
+        label: 'comfort + fishtail + vents',
         expectedShells: 1,
         geo: generateRingPatternGeometry({
           ...RING_BASE,
           profile: 'comfort',
           includeSprue: true,
-          sprueStyle: 'ybranch',
+          sprueStyle: 'fan',
           includeVents: true,
+        }),
+      },
+      {
+        label: 'knife + fishtail sprue',
+        expectedShells: 1,
+        geo: generateRingPatternGeometry({
+          ...RING_BASE,
+          profile: 'knife',
+          includeSprue: true,
+          sprueStyle: 'fan',
         }),
       },
       {

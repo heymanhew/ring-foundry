@@ -12,7 +12,13 @@ All notable changes to **Ring Foundry Studio** are documented in this file.
 - **Mobile Scroll-Safe Sliders & Fine-Nudge Steppers:** Thumb-only touch targets, vertical-scroll intent lock, and compact `−` / `+` fine-adjustment buttons across all 38 sliders on touchscreens.
 - **Automated Verification Suite (`npm test`):** 12 automated tests covering manifoldness, Manifold-3D single-shell union, STL round-trip, undercuts, shrinkage, weight invariance, font sanitization, multi-letter welding, and ring sizing.
 
-## v2.1.3 (`stable` — Live Release)
+## v2.1.4 (`stable` — Live Release)
+
+### Changed
+- **Beginner-Focused Straight Cylinder Sprue (Stable):** Removed the multi-style sprue dropdown across Ring Creator, Pendant Creator, and STL Inspector in Stable so beginners have one clean, reliable **Straight Cylinder** pouring sprue with zero decision paralysis.
+- **Redesigned Sand-Casting Fishtail (Dev Mode):** Replaced the old hourglass fan, Flared Bell, Tapered Cone, and Y-Branch options in Dev Mode with a clean 2-option lineup (**Straight Cylinder** + redesigned straight-stem **Flat Fan / Fishtail** with `≥ 1.5 mm` minimum gate thickness).
+
+## v2.1.3 (`stable`)
 
 ### Changed
 - **Refined Auto Sprue Cap (`≤ 79%` & `3.5 mm` max):** Ring Creator's Auto sprue now stays strictly at or below `79%` of the tapered bottom shank width (never bumping up to `80%`) and caps at **`3.50 mm`** to avoid thermal hot spots, wasted silver, and heavy saw cleanup on wider bands (manual override still supports up to `6.00 mm`).

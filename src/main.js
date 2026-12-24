@@ -72,11 +72,8 @@ const DEFAULT_PENDANT_DIMENSIONS = {
 };
 
 const SPRUE_STYLE_NOTES = {
-  bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
-  cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
-  cylinder: 'Non-tapered solid straight cylinder sprue — uniform diameter end-to-end.',
-  fan: 'Thin wide fishtail ribbon gate — feeds wide bands evenly and files off cleanly.',
-  ybranch: 'Shared pouring cup splitting into two angled feeder arms — great for heavy signet rings.',
+  cylinder: 'Straight cylinder stem — packs cleanly in Delft clay / Petrobond and saws off fast.',
+  fan: 'Straight stem flaring into a slim fishtail ribbon (>=1.5 mm thick) — spreads metal smoothly along wide bands with minimal filing.',
 };
 
 // ---------------------------------------------------------------------------
