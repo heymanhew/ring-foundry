@@ -46,7 +46,7 @@ import {
 
 configureManifoldWasm(manifoldWasmUrl);
 
-const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.3';
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.4';
 const APP_COMMIT = typeof __APP_COMMIT__ !== 'undefined' ? __APP_COMMIT__ : '';
 const APP_BUILD_DATE = typeof __APP_BUILD_DATE__ !== 'undefined' ? __APP_BUILD_DATE__ : '';
 const APP_VERSION_TAG = `v${APP_VERSION}`;
@@ -67,14 +67,6 @@ const DEFAULT_PENDANT_DIMENSIONS = {
   thicknessMm: 3.2,
   edgeBevelMm: 0.65,
   draftAngleDeg: 4.0,
-};
-
-const SPRUE_STYLE_NOTES = {
-  bell: 'Flared trumpet pouring cup, waisted neck, and curved oval gate hugging the shank (matches jeweler casting sprues).',
-  cone: 'Classic straight conical taper from pouring cup to ring shank — fast and simple to pack.',
-  fan: 'Thin wide fishtail ribbon gate — feeds wide bands evenly and files off cleanly.',
-  ybranch: 'Shared pouring cup splitting into two angled feeder arms — great for heavy signet rings.',
-  cylinder: 'Non-tapered solid straight cylinder sprue — uniform diameter end-to-end for custom gating or resin/wax treeing.',
 };
 
 // ---------------------------------------------------------------------------
@@ -261,8 +253,6 @@ const els = {
   includeSprue: $('include-sprue'),
   includeVents: $('include-vents'),
   sprueOptions: $('sprue-options'),
-  creatorSprueStyle: $('creator-sprue-style'),
-  creatorSprueDesc: $('creator-sprue-desc'),
   sprueAutoDiam: $('sprue-auto-diam'),
   sprueDiam: $('sprue-diam'),
   sprueDiamVal: $('sprue-diam-val'),
@@ -300,7 +290,6 @@ const els = {
   pendantShrinkVal: $('pendant-shrink-val'),
   pendantIncludeSprue: $('pendant-include-sprue'),
   pendantSprueOptions: $('pendant-sprue-options'),
-  pendantSprueStyle: $('pendant-sprue-style'),
   pendantSprueDiam: $('pendant-sprue-diam'),
   pendantSprueDiamVal: $('pendant-sprue-diam-val'),
   pendantSprueLen: $('pendant-sprue-len'),
@@ -357,8 +346,6 @@ const els = {
   viewerSprueToggleRow: $('viewer-sprue-toggle-row'),
   viewerIncludeSprue: $('viewer-include-sprue'),
   viewerSprueOptions: $('viewer-sprue-options'),
-  viewerSprueStyle: $('viewer-sprue-style'),
-  viewerSprueDesc: $('viewer-sprue-desc'),
   viewerSprueSideGroup: $('viewer-sprue-side-group'),
   viewerSprueDiam: $('viewer-sprue-diam'),
   viewerSprueDiamVal: $('viewer-sprue-diam-val'),
@@ -1170,7 +1157,6 @@ function rebuildCreatorRing(fitCamera = false) {
 
   els.signetOptions.classList.toggle('hidden', c.profile !== 'signet');
   els.sprueOptions.classList.toggle('hidden', !c.includeSprue);
-  els.creatorSprueDesc.textContent = SPRUE_STYLE_NOTES[c.sprueStyle] || '';
   els.exportFilenamePreview.textContent = buildExportFilename();
 
   const splitHints = {
@@ -1961,7 +1947,7 @@ function updateMetricsUI(geometry, scale) {
       });
     }
     if (state.viewer.includeSprue) {
-      const styleLabel = els.viewerSprueStyle.selectedOptions[0]?.textContent || state.viewer.sprueStyle;
+      const styleLabel = 'Straight Cylinder sprue';
       checks.push({
         cls: 'ok',
         text: `${styleLabel} (${state.viewer.sprueDiameterMm.toFixed(2)} mm neck Ø, ${state.viewer.sprueLengthMm.toFixed(0)} mm long${state.viewer.includeVents ? ' + 2 air vents' : ''}) attached on ${state.viewer.sprueSide.toUpperCase()} side and included in STL export.`,
@@ -2186,7 +2172,6 @@ function initUi() {
   els.signetTopThick.value = String(state.creator.signetTopThicknessMm);
   els.includeSprue.checked = state.creator.includeSprue;
   els.includeVents.checked = state.creator.includeVents;
-  els.creatorSprueStyle.value = state.creator.sprueStyle;
   if (els.sprueAutoDiam) els.sprueAutoDiam.checked = state.creator.autoSprueDiameter;
   els.sprueDiam.value = String(state.creator.sprueDiameterMm);
   els.sprueLen.value = String(state.creator.sprueLengthMm);
@@ -2210,7 +2195,6 @@ function initUi() {
   els.pendantBailRotate90.checked = state.pendant.bailRotate90;
   els.pendantShrinkSlider.value = String(state.pendant.shrinkagePct);
   els.pendantIncludeSprue.checked = state.pendant.includeSprue;
-  els.pendantSprueStyle.value = state.pendant.sprueStyle;
   els.pendantSprueDiam.value = String(state.pendant.sprueDiameterMm);
   els.pendantSprueLen.value = String(state.pendant.sprueLengthMm);
   els.pendantSprueUpright.checked = state.pendant.printOrientation === 'upright';
@@ -2219,7 +2203,6 @@ function initUi() {
   els.showBoreGuide.checked = state.viewer.deform.showBoreGuide;
   els.viewerIncludeSprue.checked = state.viewer.includeSprue;
   els.viewerSprueOverride.checked = state.viewer.overrideSprueLock;
-  els.viewerSprueStyle.value = state.viewer.sprueStyle;
   els.viewerSprueDiam.value = String(state.viewer.sprueDiameterMm);
   els.viewerSprueLen.value = String(state.viewer.sprueLengthMm);
   els.viewerSprueEmbed.value = String(state.viewer.sprueEmbedMm);
@@ -2639,11 +2622,6 @@ function initUi() {
     rebuildCreatorRing(true);
   });
 
-  els.creatorSprueStyle.addEventListener('change', () => {
-    state.creator.sprueStyle = els.creatorSprueStyle.value;
-    rebuildCreatorRing(false);
-  });
-
   els.includeVents.addEventListener('change', () => {
     state.creator.includeVents = els.includeVents.checked;
     rebuildCreatorRing(false);
@@ -2824,11 +2802,6 @@ function initUi() {
   els.pendantIncludeSprue.addEventListener('change', () => {
     state.pendant.includeSprue = els.pendantIncludeSprue.checked;
     rebuildPendant(true);
-  });
-
-  els.pendantSprueStyle.addEventListener('change', () => {
-    state.pendant.sprueStyle = els.pendantSprueStyle.value;
-    rebuildPendant(false);
   });
 
   els.pendantSprueDiam.addEventListener('input', () => {
@@ -3063,7 +3036,6 @@ function initUi() {
   // Viewer Attached Sprue & Vents
   const updateViewerSprueReadouts = () => {
     els.viewerSprueOptions.classList.toggle('hidden', !state.viewer.includeSprue);
-    els.viewerSprueDesc.textContent = SPRUE_STYLE_NOTES[state.viewer.sprueStyle] || '';
     els.viewerSprueDiamVal.textContent = `${state.viewer.sprueDiameterMm.toFixed(2)} mm`;
     els.viewerSprueLenVal.textContent = `${state.viewer.sprueLengthMm.toFixed(0)} mm`;
     els.viewerSprueEmbedVal.textContent = `${state.viewer.sprueEmbedMm.toFixed(1)} mm`;
@@ -3079,12 +3051,6 @@ function initUi() {
   els.viewerIncludeSprue.addEventListener('change', () => {
     if (els.viewerIncludeSprue.disabled) return;
     state.viewer.includeSprue = els.viewerIncludeSprue.checked;
-    updateViewerSprueReadouts();
-    if (state.mode === 'viewer') updateDisplayMesh(false);
-  });
-
-  els.viewerSprueStyle.addEventListener('change', () => {
-    state.viewer.sprueStyle = els.viewerSprueStyle.value;
     updateViewerSprueReadouts();
     if (state.mode === 'viewer') updateDisplayMesh(false);
   });

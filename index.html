@@ -19,7 +19,7 @@
           <div class="brand-copy">
             <div class="brand-title-row">
               <h1>Ring Foundry Studio</h1>
-              <span id="app-version-badge" class="version-badge" title="Ring Foundry Studio version">v2.1.3</span>
+              <span id="app-version-badge" class="version-badge" title="Ring Foundry Studio version">v2.1.4</span>
             </div>
             <p class="brand-sub">Sand-Casting Pattern Creator &amp; STL Inspector</p>
           </div>
@@ -216,17 +216,7 @@
               </label>
 
               <div id="sprue-options" class="sub-card hidden">
-                <label class="field-label" for="creator-sprue-style">Sprue Style</label>
-                <select id="creator-sprue-style" class="select-input">
-                  <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                  <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="fan">Flat Fan / Fishtail Gate</option>
-                  <option value="ybranch">Y-Branch (Dual Feed)</option>
-                </select>
-                <p id="creator-sprue-desc" class="hint-text mt-4"></p>
-
-                <div class="control-row mt-8">
+                <div class="control-row">
                   <label for="sprue-diam">Sprue Neck Ø</label>
                   <label class="inline-toggle" title="Automatically scale sprue to <=79% of bottom shank width (max 3.5 mm)">
                     <input id="sprue-auto-diam" type="checkbox" checked />
@@ -359,16 +349,7 @@
               </label>
 
               <div id="pendant-sprue-options" class="sub-card hidden">
-                <label class="field-label" for="pendant-sprue-style">Sprue Style</label>
-                <select id="pendant-sprue-style" class="select-input">
-                  <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                  <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                  <option value="cone">Tapered Cone (Classic)</option>
-                  <option value="fan">Flat Fan / Fishtail Gate</option>
-                  <option value="ybranch">Y-Branch (Dual Feed)</option>
-                </select>
-
-                <div class="control-row mt-8">
+                <div class="control-row">
                   <label for="pendant-sprue-diam">Sprue Neck Ø</label>
                   <span id="pendant-sprue-diam-val" class="mono">2.00 mm</span>
                 </div>
@@ -611,17 +592,7 @@
                 </label>
 
                 <div id="viewer-sprue-options" class="hidden mt-8">
-                  <label class="field-label" for="viewer-sprue-style">Sprue Style</label>
-                  <select id="viewer-sprue-style" class="select-input">
-                    <option value="cylinder" selected>Straight Cylinder (Non-Tapered)</option>
-                    <option value="bell">Flared Bell / Fan (Jeweler Style)</option>
-                    <option value="cone">Tapered Cone (Classic)</option>
-                    <option value="fan">Flat Fan / Fishtail Gate</option>
-                    <option value="ybranch">Y-Branch (Dual Feed)</option>
-                  </select>
-                  <p id="viewer-sprue-desc" class="hint-text mt-4"></p>
-
-                  <label class="field-label mt-8">Attach Side</label>
+                  <label class="field-label">Attach Side</label>
                   <div class="seg-group full" id="viewer-sprue-side-group">
                     <button type="button" class="seg-btn active" data-side="-y">-Y</button>
                     <button type="button" class="seg-btn" data-side="+y">+Y</button>
